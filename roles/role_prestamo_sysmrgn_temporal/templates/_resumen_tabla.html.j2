@@ -1,0 +1,70 @@
+{#- ------------------------------------------------------------------------
+    Tabla de resumen de la ejecucion (se incluye en todos los correos).
+    Requiere: rh_resultados (lista), rh_no_inventario (lista)
+------------------------------------------------------------------------ -#}
+{%- set rh_etiquetas = {
+  'ENTREGADO':             ['#16a34a', 'Password entregado'],
+  'ENTREGADO_ADVERTENCIA': ['#d97706', 'Entregado con advertencia'],
+  'LIBERADO':              ['#16a34a', 'Liberado (password renovado)'],
+  'LIBERADO_ADVERTENCIA':  ['#d97706', 'Liberado con advertencia'],
+  'NO_AUTORIZADO':         ['#7c3aed', 'No autorizado'],
+  'SIN_PRESTAMO':          ['#64748b', 'Sin préstamo activo'],
+  'RENOVADO':              ['#16a34a', 'Password renovado'],
+  'RENOVADO_ADVERTENCIA':  ['#d97706', 'Renovado con advertencia'],
+  'VIGENTE':               ['#2563eb', 'Préstamo vigente'],
+  'NO_VENCIDO':            ['#2563eb', 'Préstamo aún vigente'],
+  'SIN_CANDADO':           ['#64748b', 'Sin préstamo registrado'],
+  'PRODUCCION':            ['#7c3aed', 'Producción (no aplica)'],
+  'EXCLUIDO':              ['#7c3aed', 'Servidor protegido (excluido)'],
+  'TICKET_NO_PERMITIDO':   ['#dc2626', 'Ticket no permitido en entorno'],
+  'ENTORNO_NO_VALIDO':     ['#7c3aed', 'Entorno no permitido'],
+  'NO_SOPORTADO':          ['#64748b', 'Plataforma no soportada'],
+  'INACCESIBLE':           ['#dc2626', 'Sin conexión (UNREACHABLE)'],
+  'FALLA':                 ['#dc2626', 'Falla'],
+  'SIN_PROCESAR':          ['#dc2626', 'Sin procesar'],
+  'NO_INVENTARIO':         ['#dc2626', 'No existe en inventario']
+} -%}
+<tr>
+  <td style="padding:0 32px 24px 32px;">
+    <div style="font-size:16px; font-weight:700; color:#043263; margin-bottom:10px;">
+      Resumen de la ejecución
+    </div>
+    <table width="100%" cellpadding="8" cellspacing="0" border="0"
+           style="border-collapse:collapse; border:1px solid #e5e7eb; font-size:13px;">
+      <tr style="background:#f1f5f9; font-weight:bold;">
+        <td style="border-bottom:1px solid #e5e7eb;">Equipo</td>
+        <td style="border-bottom:1px solid #e5e7eb;">IP</td>
+        <td style="border-bottom:1px solid #e5e7eb;">Entorno</td>
+        <td style="border-bottom:1px solid #e5e7eb;">Estado</td>
+        <td style="border-bottom:1px solid #e5e7eb;">Detalle</td>
+      </tr>
+{%- for r in (rh_resultados | default([])) %}
+{%- set e = rh_etiquetas.get(r.estado, ['#64748b', r.estado]) %}
+      <tr>
+        <td style="border-bottom:1px solid #e5e7eb;"><b>{{ r.host }}</b></td>
+        <td style="border-bottom:1px solid #e5e7eb;">{{ r.ip }}</td>
+        <td style="border-bottom:1px solid #e5e7eb;">{{ r.entorno }}</td>
+        <td style="border-bottom:1px solid #e5e7eb;">
+          <span style="background:{{ e[0] }}; color:#ffffff; padding:3px 8px; border-radius:10px; white-space:nowrap;">{{ e[1] }}</span>
+        </td>
+        <td style="border-bottom:1px solid #e5e7eb;">{{ r.detalle | default('') | e }}</td>
+      </tr>
+{%- endfor %}
+{%- for p in (rh_no_inventario | default([])) %}
+{%- set e = rh_etiquetas['NO_INVENTARIO'] %}
+      <tr>
+        <td style="border-bottom:1px solid #e5e7eb;"><b>{{ p | regex_replace('^~\\^', '') | regex_replace('\\(.*$', '') | replace('\\', '') | e }}</b></td>
+        <td style="border-bottom:1px solid #e5e7eb;">N/D</td>
+        <td style="border-bottom:1px solid #e5e7eb;">N/D</td>
+        <td style="border-bottom:1px solid #e5e7eb;">
+          <span style="background:{{ e[0] }}; color:#ffffff; padding:3px 8px; border-radius:10px; white-space:nowrap;">{{ e[1] }}</span>
+        </td>
+        <td style="border-bottom:1px solid #e5e7eb;">El servidor no existe en el inventario de AWX/AAP (posible equipo dado de baja por obsolescencia o nombre incorrecto). No se procesó.</td>
+      </tr>
+{%- endfor %}
+{%- if (rh_resultados | default([]) | length == 0) and (rh_no_inventario | default([]) | length == 0) %}
+      <tr><td colspan="5">Sin servidores procesados.</td></tr>
+{%- endif %}
+    </table>
+  </td>
+</tr>

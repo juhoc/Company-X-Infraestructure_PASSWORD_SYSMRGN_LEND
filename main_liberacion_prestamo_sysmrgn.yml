@@ -1,0 +1,28 @@
+---
+# Plantilla: Template_Company-X-Infraestructure_PASSWORD_SYSMRGN_FREE
+# Liberacion anticipada del prestamo de sysmrgn (lanzada por el operador).
+#
+# El usuario solo indica su incidente Helix (ticket: INC + 12 digitos). Este
+# job busca en servidorautomation los candados de sysmrgn cuyo usuario
+# solicitante e incidente coinciden con el usuario que lanza la plantilla y
+# lanza por API la plantilla
+# Template_Company-X-Infraestructure_PASSWORD_SYSMRGN_FREE_EXEC con
+# limit = equipos a liberar (renovacion de password + correos).
+#
+# Configuracion de la plantilla en AWX/AAP:
+#   - limit fijo = servidorautomation (p. ej. lvpapansiblmx01.*), inventario completo.
+#   - "Prompt on launch" de Variables DESACTIVADO (evita suplantar tower_user_name).
+#   - Credencial con el token de la API (TOWER_OAUTH_TOKEN).
+#
+# Rendimiento: con limit el play apunta solo a servidorautomation. Sin limit
+# apunta a localhost (funciona igual, pero el play del tunel SOCKS de AAP
+# recorreria todo el inventario).
+- name: Liberacion - Busqueda de prestamos sysmrgn del usuario y lanzamiento de FREE_EXEC
+  hosts: "{{ 'all' if (ansible_limit | default('') | trim | length > 0) else 'localhost' }}"
+  gather_facts: false
+  become: false
+
+  tasks:
+    - include_role:
+        name: role_prestamo_sysmrgn_temporal
+        tasks_from: l0buscarprestamosu.yml

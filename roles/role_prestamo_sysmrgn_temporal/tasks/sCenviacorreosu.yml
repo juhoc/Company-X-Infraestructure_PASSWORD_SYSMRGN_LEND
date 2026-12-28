@@ -1,0 +1,33 @@
+---
+# Envio generico de correo (o simulacion a archivo HTML en pruebas).
+# Variables de entrada: correo_asunto, correo_plantilla, correo_para, correo_copia
+- name: "Enviar correo - {{ correo_asunto }}"
+  mail:
+    host: "{{ smtp_host }}"
+    port: "{{ smtp_port | int }}"
+    from: "{{ correo_remitente }}"
+    subject: "{{ correo_asunto }}"
+    to: "{{ correo_para }}"
+    cc: "{{ correo_copia if (correo_copia | length > 0) else omit }}"
+    subtype: html
+    charset: utf8
+    body: "{{ lookup('template', correo_plantilla) }}"
+  no_log: "{{ 'lado' in correo_plantilla }}"
+  delegate_to: "{{ servidorautomation }}"
+  become: false
+  run_once: true
+  when: correo_simulado_dir | default('') | length == 0
+
+- name: "Simular correo en archivo HTML - {{ correo_asunto }}"
+  copy:
+    dest: "{{ correo_simulado_dir }}/{{ correo_plantilla | regex_replace('\\.html\\.j2$', '') }}.html"
+    content: |
+      <!-- PARA: {{ correo_para | join(', ') }} -->
+      <!-- CC: {{ correo_copia | join(', ') }} -->
+      <!-- ASUNTO: {{ correo_asunto }} -->
+      {{ lookup('template', correo_plantilla) }}
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  when: correo_simulado_dir | default('') | length > 0

@@ -1,0 +1,61 @@
+---
+# Revalida en el momento de liberar (protege contra cambios entre FREE y
+# FREE_EXEC, p. ej. si la barredora ya renovo el equipo):
+#   EXCLUIDO                       -> servidor protegido, no se toca
+#   PRODUCCION / ENTORNO_NO_VALIDO -> no se toca
+#   SIN_PRESTAMO                   -> el candado ya no existe
+#   NO_AUTORIZADO                  -> el candado no pertenece al usuario/incidente
+#   APLICAR                        -> se libera
+- name: Validar exclusion y entorno del servidor
+  vars:
+    rh_excluidos_lower: "{{ servidores_excluidos | default([]) | map('string') | map('trim') | map('lower') | list }}"
+    rh_es_excluido: "{{ ((nombreservidor | lower) in rh_excluidos_lower) or ((inventory_hostname | lower) in rh_excluidos_lower) }}"
+  set_fact:
+    rh_estado: >-
+      {{ 'EXCLUIDO' if (rh_es_excluido | bool)
+         else ('APLICAR' if entorno in entornos_permitidos
+               else ('PRODUCCION' if entorno == 'PR' else 'ENTORNO_NO_VALIDO')) }}
+    rh_detalle: >-
+      {{ 'El servidor esta protegido en la lista de exclusion (servidores_excluidos). El candado se conserva.' if (rh_es_excluido | bool)
+         else ('' if entorno in entornos_permitidos
+               else ('No es posible cambiar el password de ' ~ superuser ~ ', el servidor es entorno Produccion. El candado se conserva.' if entorno == 'PR'
+                     else "Entorno '" ~ entorno ~ "' no permitido (permitidos: " ~ (entornos_permitidos | join(', ')) ~ '). El candado se conserva.')) }}
+
+- name: Revalidar candado del host
+  when: rh_estado == 'APLICAR'
+  become: "{{ become_servidorautomation }}"
+  delegate_to: "{{ servidorautomation }}"
+  block:
+    - name: Comprobar si existe archivo de candado
+      stat:
+        path: "{{ directoriocandado }}/{{ nombreservidor }}.json"
+      register: existearchcandado
+
+    - name: Registrar candado inexistente
+      set_fact:
+        rh_estado: "SIN_PRESTAMO"
+        rh_detalle: "El candado ya no existe (el prestamo fue liberado o renovado previamente). No se cambio el password."
+      when: not existearchcandado.stat.exists
+
+    - name: Leer informacion del candado
+      slurp:
+        src: "{{ directoriocandado }}/{{ nombreservidor }}.json"
+      register: contarchjson
+      no_log: true
+      when: existearchcandado.stat.exists
+
+    - name: Parsear candado (se descarta cualquier password heredado)
+      set_fact:
+        inforcandado: >-
+          {{ contarchjson.content | b64decode | from_json
+             | dict2items | rejectattr('key', 'equalto', 'claveplana') | list | items2dict }}
+      no_log: true
+      when: existearchcandado.stat.exists
+
+    - name: Validar que el candado pertenece al usuario e incidente
+      set_fact:
+        rh_estado: "NO_AUTORIZADO"
+        rh_detalle: "El candado no pertenece al usuario e incidente indicados. No se cambio el password."
+      when:
+        - existearchcandado.stat.exists
+        - (inforcandado.usuario_solicitante | default('')) != rh_usuario or (inforcandado.idhelix | default('')) != idhelix

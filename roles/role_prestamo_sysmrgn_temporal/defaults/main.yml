@@ -1,0 +1,216 @@
+---
+# ---------------------------------------------------------------------------
+# Identificacion del host (solo variables de inventario, sin facts)
+# ---------------------------------------------------------------------------
+fechahoraactual: "{{ now(fmt='%d-%m-%Y %H:%M:%S') }}"
+nombreservidor: "{{ inventory_hostname.split('.')[0] }}"
+direccionip: "{{ hostvars[inventory_hostname]['ipaddress'] | default('N/D') }}"
+entorno: "{{ hostvars[inventory_hostname]['entorno'] | default('') }}"
+entornos_permitidos:
+  - "EP"
+  - "PR"
+
+# Servidores protegidos: nunca se les presta ni modifica el password de sysmrgn
+# aunque pertenezcan a un entorno permitido (se compara nombre corto o FQDN,
+# sin distinguir mayusculas). Por defecto protege los nodos de control.
+servidores_excluidos:
+  - "{{ servidorautomation.split('.')[0] }}"
+  - "{{ servidorseguro.split('.')[0] }}"
+  - "{{ helix_delegate_to.split('.')[0] }}"
+
+# ---------------------------------------------------------------------------
+# Nodos de control
+# ---------------------------------------------------------------------------
+servidorseguro: "lvpapansiblmx01.bvm.bluecare.kyndryl.net"
+servidorautomation: "lvpapansiblmx01.bvm.bluecare.kyndryl.net"
+# Escalamiento en servidorautomation/servidorseguro (equipos controlados)
+become_servidorautomation: true
+
+# ---------------------------------------------------------------------------
+# Ejecucion en equipos destino
+# Se usa 'raw' + sudo explicito: no requiere Python en el destino y evita
+# 'become' (falla con versiones antiguas de sudo).
+# Si la conexion es directa como root, definir sudo_cmd: "" en el inventario.
+# ---------------------------------------------------------------------------
+sudo_cmd: "sudo"
+rh_uname_cmd: "uname -s"
+rh_shadow_file: "/etc/shadow"
+plataformas_soportadas:
+  - "linux"
+  - "aix"
+  - "sunos"
+
+# ---------------------------------------------------------------------------
+# Rutas (separadas del proyecto de root para evitar colisiones)
+# ---------------------------------------------------------------------------
+directoriologs: "/var/opt/ansible"
+directoriocandado: "{{ directoriologs }}/candado_sysmrgn"
+
+# ---------------------------------------------------------------------------
+# Prestamo del usuario de emergencia sysmrgn
+#   - EP: expiracion por tiempo (72 horas).
+#   - PR: expiracion 100% por estado del incidente en BMC Helix (cerrado /
+#         cancelado), renovado por SWEEP cada hora.
+#   tiempoexpiracion_por_entorno.PR se conserva solo como epoch referencial
+#   para la API de Topillo (que exige fecha_expiracion_epoch obligatorio).
+# ---------------------------------------------------------------------------
+superuser: "sysmrgn"
+tiempoexpiracionhrs: 72
+tiempoexpiracion_por_entorno:
+  EP: 72
+  PR: 72
+
+# ---------------------------------------------------------------------------
+# Validacion de incidentes en BMC Helix (solo prestamo LEND)
+# Reglas para sysmrgn (usuario de emergencia):
+#   - Solo se permiten incidentes INC + 12 digitos (ej. INC000000012345).
+#   - Se valida ejecutando getinfoid.sh (delegado a helix_delegate_to).
+#   - Exige incidente abierto (Assigned / In Progress) y tipo de gestion
+#     activa (Active Management / Management Active / Gestion Activa).
+# Nodo con acceso al proxy 150.100.210.234:8080: asitsmaop1 (150.100.43.206).
+# Ajustar 'helix_delegate_to' al nombre exacto / FQDN con el que asitsmaop1
+# esta dado de alta en el inventario de AWX/AAP.
+# Desactivada por defecto en AWX Desarrollo; activar con helix_validar_api: true
+# en la plantilla cuando el nodo delegado este disponible / en AAP Produccion.
+# ---------------------------------------------------------------------------
+tickets_permitidos_por_entorno:
+  EP: ["INC"]
+  PR: ["INC"]
+helix_validar_api: false
+helix_script_path: "/var/opt/ansible/getinfoid.sh"
+helix_delegate_to: "asitsmaop1"
+helix_inc_estados_permitidos:
+  - "Assigned"
+  - "In Progress"
+helix_inc_tipos_gestion_permitidos:
+  - "Active Management"
+  - "Management Active"
+  - "Gestion Activa"
+  - "Gestión Activa"
+  - "Gestion Activo"
+  - "Gestión Activo"
+helix_inc_requerir_major_incident: false
+# Estados en BMC Helix que indican cierre o cancelacion (usados en PR para
+# determinar si un candado existente ya vencio). Ajustar segun definicion de Seguridad.
+helix_inc_estados_cierre:
+  - "Resolved"
+  - "Closed"
+  - "Cancelled"
+
+# ---------------------------------------------------------------------------
+# Generacion de password (unico por ejecucion)
+# Siempre contiene al menos: 1 mayuscula, 1 minuscula, 1 digito y 1 simbolo.
+# No incluir comillas simples, comas, espacios ni '\' en los simbolos.
+# ---------------------------------------------------------------------------
+longitud_clave: 14
+simbolos_clave: "!@#%^&*()"
+
+# ---------------------------------------------------------------------------
+# Correo corporativo (AAP Produccion - descomentar y comentar bloque laboratorio)
+# Para: quien ejecuta la plantilla (tower_user_email) o la variable 'to'.
+# CC  : buzones de administracion.
+# ---------------------------------------------------------------------------
+# smtp_host: "150.100.207.52"
+# smtp_port: 25
+# correo_remitente: "AUTOMATION CENTER <automationcenter.io.mx@bbva.com>"
+# email_cc:
+#   - "bfadmonunix.mx@bbva.com"
+#   - "mssunixweb.mx@bbva.com"
+# pausa_correo_seg: 5
+# # Liberacion anticipada (plantilla FREE): destinatarios del password renovado
+# # (Correos Parte A y B) y copia del aviso de liberacion. Lista fija: se ignora
+# # cualquier variable 'to' para que el password no pueda redirigirse.
+# email_seguridad:
+#   - "bfadmonunix.mx@bbva.com"
+#   - "mssunixweb.mx@bbva.com"
+
+# ---------------------------------------------------------------------------
+# Correo laboratorio (AWX Desarrollo)
+# Para: quien ejecuta la plantilla (tower_user_email) o la variable 'to'.
+# CC  : buzones de administracion.
+# ---------------------------------------------------------------------------
+smtp_host: "localhost"
+smtp_port: 25
+correo_remitente: "AUTOMATION CENTER <automationcenter.io.mx@company-x.ldb>"
+email_cc:
+  - "bfadmonunix.mx@company-x.ldn"
+  - "mssunixweb.mx@company-x.ldn"
+pausa_correo_seg: 5
+# Liberacion anticipada (plantilla FREE): destinatarios del password renovado
+# (Correos Parte A y B) y copia del aviso de liberacion. Lista fija: se ignora
+# cualquier variable 'to' para que el password no pueda redirigirse.
+email_seguridad:
+  - "bfadmonunix.mx@company-x.ldn"
+  - "mssunixweb.mx@company-x.ldn"
+
+# ---------------------------------------------------------------------------
+# Si se define, los correos NO se envian: se escriben como HTML en este
+# directorio del nodo de control (uso exclusivo para pruebas).
+# ---------------------------------------------------------------------------
+correo_simulado_dir: ""
+
+# ---------------------------------------------------------------------------
+# Liberacion (FREE -> FREE_EXEC por API de AAP Produccion)
+# Descomentar y ajustar IDs al promover a AAP Produccion.
+# ---------------------------------------------------------------------------
+# towerurl: "http://tower-service.tower.svc.cluster.local"
+# towerapi: "{{ towerurl }}/api/v2"
+# towertoken: "{{ lookup('env', 'TOWER_OAUTH_TOKEN') }}"
+# tower_validate_certs: false
+# retries: 999
+# delay: 2
+# idplantilla_free_exec: "0"
+# tower_inventario_free_exec: 125
+# tower_credenciales_free_exec: [513, 3886, 10291]
+
+# ---------------------------------------------------------------------------
+# Liberacion (FREE -> FREE_EXEC por API de AWX Desarrollo)
+# FREE (operadores, limit = servidorautomation) busca los candados del usuario
+# y lanza FREE_EXEC (solo cuenta de servicio) con limit = equipos a liberar.
+# El token se obtiene de la variable de entorno TOWER_OAUTH_TOKEN o 'towertoken'.
+# Ajustar idplantilla_free_exec, inventario y credenciales al crear las
+# plantillas de sysmrgn en AWX.
+# ---------------------------------------------------------------------------
+towerurl: "http://192.168.49.2:30203"
+towerapi: "{{ towerurl }}/api/v2"
+towertoken: "{{ lookup('env', 'TOWER_OAUTH_TOKEN') }}"
+tower_validate_certs: false
+retries: 999
+delay: 2
+idplantilla_free_exec: "25"
+tower_inventario_free_exec: 2
+tower_credenciales_free_exec: [4, 8]
+
+# ---------------------------------------------------------------------------
+# API Topillo / Octopus (registro de prestamos de sysmrgn para Seguridad)
+# Se envia una peticion POST por cada equipo con password entregado (solo LEND).
+# El token (X-API-Key) se inyecta con un Credential Type personalizado en la
+# variable de entorno TOPILLO_API_KEY (o mediante la variable 'topillo_api_key').
+# La peticion sale desde 'topillo_delegate_to' (servidorautomation por defecto).
+# Desactivado por defecto en AWX Desarrollo; confirmar endpoint y habilitar
+# con topillo_habilitado: true en la plantilla de AAP Produccion.
+# ---------------------------------------------------------------------------
+topillo_habilitado: false
+topillo_url: "http://150.100.202.72:3002"
+topillo_endpoint: "{{ topillo_url }}/admin/account-lending/sysmrgn-loans"
+topillo_api_key: "{{ lookup('env', 'TOPILLO_API_KEY') }}"
+topillo_delegate_to: "{{ servidorautomation }}"
+topillo_timeout: 30
+topillo_retries: 3
+topillo_delay: 10
+topillo_validate_certs: false
+topillo_fallar_en_error: true
+
+# ---------------------------------------------------------------------------
+# Resultado del job
+# Si hay hosts con estos estados, el job termina en 'failed' DESPUES de
+# enviar los correos, para que la falla sea visible en AWX/AAP.
+# ---------------------------------------------------------------------------
+fallar_si_hay_errores: true
+estados_error:
+  - "FALLA"
+  - "INACCESIBLE"
+  - "ENTREGADO_ADVERTENCIA"
+  - "LIBERADO_ADVERTENCIA"
+  - "TICKET_NO_PERMITIDO"
+  - "SIN_PROCESAR"

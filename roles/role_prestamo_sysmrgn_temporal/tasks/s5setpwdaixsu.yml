@@ -1,0 +1,14 @@
+---
+# AIX: chpasswd -c (texto plano por stdin; -c limpia la bandera ADMCHG para
+# que no se exija cambio de password en el siguiente login).
+# El password va entre comillas simples: el shell no expande caracteres.
+- name: Actualizar contraseña de sysmrgn en AIX
+  raw: "echo '{{ superuser }}:{{ claveplana }}' | {{ sudo_cmd }} /usr/bin/chpasswd -c"
+  register: rh_setpwd
+  ignore_unreachable: true
+  failed_when: false
+  changed_when: (rh_setpwd.rc | default(1) | int) == 0
+  no_log: true
+
+- name: Validar cambio de password
+  include_tasks: s5valsetpwdsu.yml

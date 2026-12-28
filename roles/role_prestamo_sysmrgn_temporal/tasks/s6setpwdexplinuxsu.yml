@@ -1,0 +1,14 @@
+---
+# Linux: sysmrgn sin caducidad de password ni de cuenta (politica de Seguridad).
+#   -m 0     : sin dias minimos entre cambios
+#   -M 99999 : sin caducidad del password (se muestra como 'never')
+#   -I -1    : sin inactividad
+#   -E -1    : la cuenta nunca expira
+- name: Configurar sysmrgn sin caducidad en Linux
+  raw: "{{ sudo_cmd }} /usr/bin/chage -m 0 -M 99999 -I -1 -E -1 {{ superuser }}"
+  register: rh_setexp
+  ignore_unreachable: true
+  failed_when: false
+
+- name: Validar configuracion sin caducidad
+  include_tasks: s6valsetexpsu.yml

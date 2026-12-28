@@ -1,0 +1,50 @@
+---
+# Consolida el estado de TODOS los hosts que iniciaron el play
+# (incluye inaccesibles y los que fallaron de forma inesperada) y los
+# servidores solicitados que no existen en el inventario.
+- name: Obtener servidores no encontrados en el inventario
+  include_tasks: s9patronessu.yml
+
+- name: Consolidar resultados por host
+  set_fact:
+    rh_resultados: >-
+      {{ rh_resultados | default([]) + [ {
+           'host': item.split('.')[0],
+           'ip': hostvars[item]['ipaddress'] | default('N/D'),
+           'entorno': hostvars[item]['entorno'] | default('N/D'),
+           'plataforma': hostvars[item]['rh_plataforma'] | default(''),
+           'estado': (hostvars[item]['rh_estado'] | default('SIN_PROCESAR'))
+                     if item in ansible_play_hosts else
+                     ('ENTREGADO_ADVERTENCIA' if (hostvars[item]['rh_clave_aplicada'] | default(false) | bool) else 'FALLA'),
+           'detalle': (hostvars[item]['rh_detalle'] | default('') | trim)
+                      if item in ansible_play_hosts else
+                      ((hostvars[item]['rh_detalle'] | default('') | trim) ~ ' La ejecucion se interrumpio en este host; revisar el job en AWX/AAP.') | trim,
+           'expira': hostvars[item]['rh_expira_texto'] | default(hostvars[item]['fechaexphumana'] | default('')),
+           'modo_expiracion': hostvars[item]['rh_modo_expiracion'] | default('tiempo'),
+           'vigencia_hrs': hostvars[item]['rh_tiempoexpiracionhrs'] | default(tiempoexpiracionhrs),
+           'candado': hostvars[item]['inforcandado'] | default({})
+         } ] }}
+  loop: "{{ ansible_play_hosts_all }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Clasificar resultados
+  set_fact:
+    rh_entregados: "{{ rh_resultados | selectattr('estado', 'in', ['ENTREGADO', 'ENTREGADO_ADVERTENCIA']) | list }}"
+    rh_con_error: "{{ rh_resultados | selectattr('estado', 'in', estados_error) | list }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Obtener fechas de expiracion de los equipos entregados
+  set_fact:
+    rh_fechas_exp: "{{ rh_entregados | map(attribute='expira') | reject('equalto', '') | unique | list }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Mostrar resumen de la ejecucion
+  debug:
+    msg: >-
+      {{ (rh_resultados | map(attribute='host') | zip(rh_resultados | map(attribute='estado')) | map('join', ': ') | list)
+         + (rh_no_inventario | map('regex_replace', '^', 'NO_INVENTARIO: ') | list) }}
+  delegate_to: localhost
+  run_once: true

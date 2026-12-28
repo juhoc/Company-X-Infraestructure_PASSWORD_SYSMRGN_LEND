@@ -1,0 +1,35 @@
+---
+# Password unico por ejecucion, generado en el nodo de control con
+# fuente aleatoria criptografica (lookup password -> SystemRandom).
+# Garantiza: 1 mayuscula, 1 minuscula, 1 digito, 1 simbolo + resto aleatorio.
+- block:
+    - name: Generar password aleatorio seguro (Una sola vez para todos los hosts)
+      set_fact:
+        claveplana: >-
+          {{ (
+               lookup('password', '/dev/null chars=ascii_uppercase length=1')
+             ~ lookup('password', '/dev/null chars=ascii_lowercase length=1')
+             ~ lookup('password', '/dev/null chars=digits length=1')
+             ~ lookup('password', '/dev/null chars=' ~ simbolos_clave ~ ' length=1')
+             ~ lookup('password', '/dev/null chars=ascii_letters,digits,' ~ simbolos_clave ~ ' length=' ~ ((longitud_clave | int) - 4))
+             ) | list | shuffle | join('') }}
+
+    - name: Guardar password cifrado (SHA-512)
+      set_fact:
+        clavecifrada: "{{ claveplana | password_hash('sha512') }}"
+
+    - name: Validar complejidad del password generado
+      assert:
+        that:
+          - claveplana | length == (longitud_clave | int)
+          - claveplana is search('[A-Z]')
+          - claveplana is search('[a-z]')
+          - claveplana is search('[0-9]')
+          - claveplana is search('[^A-Za-z0-9]')
+          - claveplana is not search("['\\\\ ,]")
+          - clavecifrada is match('^\$6\$')
+        fail_msg: "El password generado no cumple la politica de complejidad"
+        quiet: true
+  no_log: true
+  delegate_to: localhost
+  run_once: true

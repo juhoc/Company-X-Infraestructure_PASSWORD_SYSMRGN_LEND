@@ -1,0 +1,22 @@
+---
+# Validacion comun del cambio de password (sin exponer el password ni el hash).
+- name: Validar conexion durante el cambio de password
+  fail:
+    msg: >-
+      Se perdio la conexion SSH durante el cambio de password
+      ({{ (rh_setpwd.msg | default('')) | string | truncate(300) }}).
+      Verificar manualmente el estado de la cuenta {{ superuser }}.
+  when: rh_setpwd.unreachable | default(false) | bool
+
+- name: Validar resultado del cambio de password
+  fail:
+    msg: >-
+      No fue posible cambiar el password de {{ superuser }} (rc={{ rh_setpwd.rc | default('N/D') }}):
+      {{ ((rh_setpwd.stderr | default('')) ~ ' ' ~ (rh_setpwd.stdout | default('')))
+         | replace(claveplana, '********') | replace(clavecifrada, '********')
+         | trim | truncate(400) }}
+  when: (rh_setpwd.rc | default(1) | int) != 0
+
+- name: Marcar password aplicado en el host
+  set_fact:
+    rh_clave_aplicada: true

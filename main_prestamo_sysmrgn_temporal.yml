@@ -1,0 +1,29 @@
+---
+# Play 0: solo se ejecuta cuando los servidores se indican con la variable de
+# encuesta 'servidores' (sin 'limit'). Si ningun servidor existe en el
+# inventario, notifica por correo y detiene la ejecucion.
+# Cuando se usa 'limit', AWX/AAP omite este play automaticamente.
+- name: Validacion previa de servidores solicitados
+  hosts: localhost
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Validar servidores solicitados contra el inventario
+      include_role:
+        name: role_prestamo_sysmrgn_temporal
+        tasks_from: s0prevalidasu.yml
+      when: servidores | default('') | trim | length > 0
+
+# Play 1: flujo de prestamo temporal de sysmrgn.
+# gather_facts: false -> no depende de Python en los equipos destino
+# (equipos con Python < 2.7). Toda accion sobre el destino se hace con 'raw'.
+- name: PlayBook Maestro - Prestamo temporal del password de sysmrgn
+  hosts: "{{ servidores | default('all') }}"
+  gather_facts: false
+  become: false
+#  strategy: serial
+
+  tasks:
+    - include_role:
+        name: role_prestamo_sysmrgn_temporal

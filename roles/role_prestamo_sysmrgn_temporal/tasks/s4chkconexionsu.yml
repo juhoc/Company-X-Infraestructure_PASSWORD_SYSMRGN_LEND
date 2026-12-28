@@ -1,0 +1,39 @@
+---
+# Verifica la conexion SSH y detecta la plataforma con 'raw' (no requiere
+# Python en el destino). Los hosts inaccesibles NO detienen la ejecucion:
+# quedan registrados para el reporte por correo.
+- name: Verificar conexion SSH y detectar plataforma
+  raw: "{{ rh_uname_cmd }}"
+  register: rh_conexion
+  ignore_unreachable: true
+  ignore_errors: true
+  changed_when: false
+
+- name: Registrar host inaccesible (UNREACHABLE)
+  set_fact:
+    rh_estado: "INACCESIBLE"
+    rh_detalle: "Sin conexion SSH (UNREACHABLE): {{ (rh_conexion.msg | default('sin respuesta')) | string | trim | truncate(400) }}"
+  when: rh_conexion.unreachable | default(false) | bool
+
+- name: Registrar falla al ejecutar comandos en el host
+  set_fact:
+    rh_estado: "FALLA"
+    rh_detalle: >-
+      No fue posible ejecutar comandos en el host (rc={{ rh_conexion.rc | default('N/D') }}):
+      {{ ((rh_conexion.stderr | default('')) ~ ' ' ~ (rh_conexion.msg | default(''))) | trim | truncate(400) }}
+  when:
+    - rh_estado == 'APLICAR'
+    - (rh_conexion.rc | default(1) | int) != 0
+
+- name: Determinar plataforma del host
+  set_fact:
+    rh_plataforma: "{{ (rh_conexion.stdout_lines | default([]) | map('trim') | reject('equalto', '') | list | last | default('')) | lower }}"
+  when: rh_estado == 'APLICAR'
+
+- name: Registrar plataforma no soportada
+  set_fact:
+    rh_estado: "NO_SOPORTADO"
+    rh_detalle: "Plataforma '{{ rh_plataforma }}' no soportada (soportadas: {{ plataformas_soportadas | join(', ') }})."
+  when:
+    - rh_estado == 'APLICAR'
+    - rh_plataforma not in plataformas_soportadas

@@ -1,0 +1,16 @@
+---
+# Bitacora del prestamo de sysmrgn en servidorseguro. NO contiene el password.
+- block:
+    - name: Registrar cambio en log centralizado (Nodo de control)
+      lineinfile:
+        path: "{{ directoriologs }}/prestamosysmrgn-{{ fechalog }}.log"
+        line: "ID_Helix: {{ idhelix }},Usuario_objetivo: {{ superuser }},Usuario_solicitante: {{ tower_user_name | default('automationcenter') }},Job_AAP: {{ tower_job_id | default('N/D') }},Fecha_Aplicacion: {{ fechaprestamo }},Host: {{ nombreservidor }},IP: {{ direccionip }},Entorno: {{ entorno }},Modo_Expiracion: {{ rh_modo_expiracion | default('tiempo') }},Estado: {{ rh_estado }},Expira_prestamo_sysmrgn: {{ rh_expira_texto | default(fechaexphumana) }}"
+        create: yes
+        mode: '0600'
+      throttle: 1
+  become: "{{ become_servidorautomation }}"
+  delegate_to: "{{ servidorseguro }}"
+  rescue:
+    - name: Registrar falla en bitacora
+      set_fact:
+        rh_detalle: "{{ rh_detalle }} No se pudo escribir la bitacora: {{ (ansible_failed_result.msg | default('')) | string | truncate(200) }}"

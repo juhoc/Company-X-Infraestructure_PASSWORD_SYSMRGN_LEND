@@ -1,0 +1,50 @@
+---
+# Consolida el estado de todos los equipos de FREE_EXEC (incluye inaccesibles y
+# fallas inesperadas) + los candados cuyo equipo no existe en el inventario.
+- name: Consolidar resultados por host
+  set_fact:
+    rh_resultados: >-
+      {{ rh_resultados | default([]) + [ {
+           'host': item.split('.')[0],
+           'ip': hostvars[item]['ipaddress'] | default('N/D'),
+           'entorno': hostvars[item]['entorno'] | default('N/D'),
+           'plataforma': hostvars[item]['rh_plataforma'] | default(''),
+           'estado': (hostvars[item]['rh_estado'] | default('SIN_PROCESAR'))
+                     if item in ansible_play_hosts else
+                     ('LIBERADO_ADVERTENCIA' if (hostvars[item]['rh_clave_aplicada'] | default(false) | bool) else 'FALLA'),
+           'detalle': (hostvars[item]['rh_detalle'] | default('') | trim)
+                      if item in ansible_play_hosts else
+                      ((hostvars[item]['rh_detalle'] | default('') | trim) ~ ' La ejecucion se interrumpio en este equipo; revisar el job en AWX/AAP.') | trim,
+           'candado': hostvars[item]['inforcandado'] | default({})
+         } ] }}
+  loop: "{{ ansible_play_hosts_all }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Agregar candados de equipos que no existen en el inventario
+  set_fact:
+    rh_resultados: >-
+      {{ rh_resultados + [ {
+           'host': item.host, 'ip': item.IP | default('N/D'), 'entorno': item.entorno | default('N/D'),
+           'plataforma': item.plataforma | default(''), 'estado': 'NO_INVENTARIO', 'detalle': item.motivo,
+           'candado': item
+         } ] }}
+  loop: "{{ rh_lib_no_inventario }}"
+  loop_control:
+    label: "{{ item.host }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Clasificar resultados
+  set_fact:
+    rh_entregados: "{{ rh_resultados | selectattr('estado', 'in', ['LIBERADO', 'LIBERADO_ADVERTENCIA']) | list }}"
+    rh_con_error: "{{ rh_resultados | selectattr('estado', 'in', estados_error) | list }}"
+    rh_no_inventario: []
+  delegate_to: localhost
+  run_once: true
+
+- name: Mostrar resumen de la liberacion
+  debug:
+    msg: "{{ rh_resultados | map(attribute='host') | zip(rh_resultados | map(attribute='estado')) | map('join', ': ') | list }}"
+  delegate_to: localhost
+  run_once: true

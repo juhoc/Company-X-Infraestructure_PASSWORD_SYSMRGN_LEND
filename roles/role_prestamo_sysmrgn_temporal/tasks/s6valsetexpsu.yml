@@ -1,0 +1,14 @@
+---
+- name: Validar conexion al configurar sysmrgn sin caducidad
+  fail:
+    msg: >-
+      Se perdio la conexion SSH al configurar {{ superuser }} sin caducidad
+      ({{ (rh_setexp.msg | default('')) | string | truncate(300) }}).
+  when: rh_setexp.unreachable | default(false) | bool
+
+- name: Validar resultado de sysmrgn sin caducidad
+  fail:
+    msg: >-
+      No fue posible configurar {{ superuser }} sin caducidad (rc={{ rh_setexp.rc | default('N/D') }}):
+      {{ ((rh_setexp.stderr | default('')) ~ ' ' ~ (rh_setexp.stdout | default(''))) | trim | truncate(400) }}
+  when: (rh_setexp.rc | default(1) | int) != 0

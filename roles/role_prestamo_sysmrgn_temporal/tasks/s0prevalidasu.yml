@@ -1,0 +1,31 @@
+---
+# Play 0 (localhost): cuando se usa la variable 'servidores' y NINGUN
+# servidor existe en el inventario, el play principal no tendria hosts y no
+# se enviaria ningun correo. Aqui se notifica y se detiene la ejecucion.
+- name: Validar incidente Helix
+  include_tasks: s0chkidhelix.yml
+  vars:
+    rh_validar_helix_estado: false
+
+- name: Obtener servidores no encontrados en el inventario
+  include_tasks: s9patronessu.yml
+
+- name: Notificar cuando ningun servidor solicitado existe en el inventario
+  when:
+    - rh_patrones | length > 0
+    - rh_no_inventario | length == rh_patrones | length
+  block:
+    - name: Preparar resumen sin hosts
+      set_fact:
+        rh_resultados: []
+        rh_entregados: []
+        rh_con_error: []
+
+    - name: Enviar correo de resumen
+      include_tasks: sAgenreppwdsu.yml
+
+    - name: Detener la ejecucion
+      fail:
+        msg: >-
+          Ninguno de los servidores solicitados existe en el inventario:
+          {{ rh_no_inventario | join(', ') }}. Se notifico por correo.

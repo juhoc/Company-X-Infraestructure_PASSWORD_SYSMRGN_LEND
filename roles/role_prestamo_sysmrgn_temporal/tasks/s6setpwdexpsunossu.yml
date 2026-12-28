@@ -1,0 +1,11 @@
+---
+# Solaris / SunOS: sysmrgn sin caducidad de password (politica de Seguridad).
+#   passwd -x -1 : desactiva el envejecimiento (aging) del password
+- name: Configurar sysmrgn sin caducidad en Solaris
+  raw: "{{ sudo_cmd }} /usr/bin/passwd -x -1 {{ superuser }}"
+  register: rh_setexp
+  ignore_unreachable: true
+  failed_when: false
+
+- name: Validar configuracion sin caducidad
+  include_tasks: s6valsetexpsu.yml

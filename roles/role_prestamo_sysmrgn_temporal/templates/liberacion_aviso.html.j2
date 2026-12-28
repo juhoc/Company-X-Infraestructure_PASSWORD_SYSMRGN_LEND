@@ -1,0 +1,112 @@
+<html>
+<head>
+<meta charset="UTF-8">
+</head>
+
+<body style="margin:0; padding:0; background-color:#f3f6fb; font-family:Segoe UI, Arial, sans-serif; color:#1f2937;">
+
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f6fb; padding:24px 0;">
+<tr>
+<td align="center">
+
+<table width="900" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #d9e2ef;">
+
+  <!-- HEADER -->
+  <tr>
+    <td style="background-color:#043263; padding:26px 32px; color:#ffffff;">
+      <div style="font-size:24px; font-weight:700;">
+        Liberación Anticipada de Credencial de Emergencia ({{ superuser }})
+      </div>
+      <div style="font-size:14px; margin-top:6px; color:#dbeafe;">
+        Ansible Automation Platform / AWX
+      </div>
+    </td>
+  </tr>
+
+  <!-- MENSAJE PRINCIPAL -->
+  <tr>
+    <td style="padding:24px 32px 18px 32px;">
+      <div style="font-size:14px; line-height:1.6;">
+{%- if (rh_entregados | default([]) | length) > 0 %}
+        El usuario <b>{{ rh_usuario }}</b> liberó de forma anticipada el préstamo de <b>{{ superuser }}</b> asociado al incidente
+        <b>{{ idhelix }}</b>. El password de <b>{{ superuser }}</b> de los equipos liberados fue <b>renovado</b> y
+        entregado únicamente al equipo de Seguridad; <b>la contraseña prestada ya no es válida</b> en esos equipos.
+{%- else %}
+        El usuario <b>{{ rh_usuario }}</b> solicitó liberar el préstamo de <b>{{ superuser }}</b> asociado al incidente
+        <b>{{ idhelix }}</b>, <b>sin embargo no se liberó ningún equipo</b>.
+        En la siguiente tabla se indica el motivo por cada equipo.
+{%- endif %}
+      </div>
+    </td>
+  </tr>
+
+  <!-- DATOS -->
+  <tr>
+    <td style="padding:0 32px 24px 32px;">
+      <table width="100%" cellpadding="10" cellspacing="0" border="0" style="border-collapse:collapse;">
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold; width:30%;">Cuenta liberada</td>
+          <td style="border-bottom:1px solid #e5e7eb;"><b>{{ superuser }}</b></td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold; width:30%;">Usuario que libera</td>
+          <td style="border-bottom:1px solid #e5e7eb;">{{ rh_usuario }}{{ (' (' ~ rh_usuario_correo ~ ')') if rh_usuario_correo | default('') | length > 0 else '' }}</td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold;">Incidente Helix</td>
+          <td style="border-bottom:1px solid #e5e7eb;">{{ idhelix }}</td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold; vertical-align:top;">Equipos liberados</td>
+          <td style="border-bottom:1px solid #e5e7eb;">
+{%- for r in rh_entregados | default([]) %}
+            <div><b>{{ r.host }}</b> - {{ r.ip }} ({{ r.entorno }})</div>
+{%- else %}
+            Ninguno
+{%- endfor %}
+          </td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold;">Fecha</td>
+          <td style="border-bottom:1px solid #e5e7eb;">{{ fechaactualhumana | default(now(fmt='%d-%m-%Y %H:%M:%S')) }}</td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold;">Job AWX / AAP</td>
+          <td style="border-bottom:1px solid #e5e7eb;">{{ tower_job_id | default('N/D') }}</td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+{% include '_resumen_tabla.html.j2' %}
+
+  <!-- AVISO -->
+  <tr>
+    <td style="padding:0 32px 24px 32px;">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0"
+      style="background:#fff7ed; border:1px solid #fdba74; border-radius:10px;">
+        <tr>
+          <td style="padding:16px; color:#9a3412; font-size:14px;">
+            <b>Importante:</b> Este correo no contiene contraseñas. Los equipos con <b>falla</b> o <b>sin conexión</b>
+            conservan su préstamo y serán renovados automáticamente al vencimiento del préstamo.
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+  <!-- FOOTER -->
+  <tr>
+    <td style="background-color:#f8fafc; padding:18px 32px; color:#64748b; font-size:12px; border-top:1px solid #e5e7eb;">
+      Correo generado automáticamente desde Ansible Automation Platform / AWX.
+    </td>
+  </tr>
+
+</table>
+
+</td>
+</tr>
+</table>
+
+</body>
+</html>

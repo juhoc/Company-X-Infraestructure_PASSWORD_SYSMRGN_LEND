@@ -1,0 +1,13 @@
+---
+# Linux (RHEL / SUSE): aplica el hash SHA-512 con usermod -p via raw + sudo.
+# El hash va entre comillas simples: el shell no expande los '$'.
+- name: Cambiar password de sysmrgn en Linux
+  raw: "{{ sudo_cmd }} /usr/sbin/usermod -p '{{ clavecifrada }}' {{ superuser }}"
+  register: rh_setpwd
+  ignore_unreachable: true
+  failed_when: false
+  changed_when: (rh_setpwd.rc | default(1) | int) == 0
+  no_log: true
+
+- name: Validar cambio de password
+  include_tasks: s5valsetpwdsu.yml

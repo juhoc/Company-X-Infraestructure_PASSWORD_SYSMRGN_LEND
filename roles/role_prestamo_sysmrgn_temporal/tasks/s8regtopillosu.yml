@@ -1,0 +1,95 @@
+---
+# Registra el prestamo de sysmrgn en la API de Topillo / Octopus (solo LEND).
+#   - 1 peticion POST por cada equipo con password aplicado.
+#   - Autenticacion: header X-API-Key (no Bearer), inyectado por TOPILLO_API_KEY.
+#   - Delegado a 'topillo_delegate_to' (servidorautomation por defecto, IP fija
+#     autorizada con conectividad a 150.100.202.72:3002).
+#   - Reintenta solo en 5xx o timeout; NO reintenta 400, 401 ni 403.
+#   - no_log: true obligatorio (viajan claveplana y X-API-Key).
+#   - En caso de falla, NO detiene el envio de correos Parte A / B.
+- block:
+    - name: Resolver IP del equipo para Topillo
+      set_fact:
+        rh_topillo_ip: >-
+          {{ direccionip | trim if (direccionip | default('') | trim) not in ['', 'N/D']
+             else (hostvars[inventory_hostname]['ansible_host'] | default('') | trim) }}
+
+    - name: Validar token de API Topillo
+      assert:
+        that:
+          - (topillo_api_key | default('') | string | trim | length) > 0
+        fail_msg: "No se encontro el token de Topillo (variable de entorno TOPILLO_API_KEY o variable 'topillo_api_key')."
+        quiet: true
+      no_log: true
+
+    - name: Validar IP del equipo para Topillo
+      assert:
+        that:
+          - rh_topillo_ip | length > 0
+        fail_msg: "No se encontro una direccion IP valida en el inventario para registrar el equipo {{ nombreservidor }} en Topillo."
+        quiet: true
+
+    - name: Registrar prestamo de sysmrgn en API Topillo
+      uri:
+        url: "{{ topillo_endpoint }}"
+        method: POST
+        headers:
+          X-API-Key: "{{ topillo_api_key }}"
+        body_format: json
+        body: >-
+          {{
+            {
+              'IP': rh_topillo_ip,
+              'host': nombreservidor,
+              'claveplana': claveplana,
+              'fecha_prestamo': fechaprestamo_iso,
+              'fecha_expiracion_epoch': fechaexpepoch | int,
+              'fecha_expiracion_humana': fechaexphumana,
+              'idhelix': idhelix,
+              'usuario_solicitante': tower_user_name | default('automationcenter')
+            } | to_json
+          }}
+        status_code: [200, 201, 400, 401, 403]
+        timeout: "{{ topillo_timeout | int }}"
+        validate_certs: "{{ topillo_validate_certs }}"
+      register: topillo_result
+      retries: "{{ topillo_retries | int }}"
+      delay: "{{ topillo_delay | int }}"
+      until: (topillo_result.status | default(-1) | int) in [200, 201, 400, 401, 403]
+      no_log: true
+      become: false
+      delegate_to: "{{ topillo_delegate_to }}"
+
+    - name: Validar respuesta HTTP de API Topillo
+      fail:
+        msg: >-
+          HTTP {{ topillo_result.status }}:
+          {{ ('Body invalido - ' ~ (topillo_result.json.message | default(topillo_result.msg | default('')) | string))
+             if topillo_result.status == 400
+             else ('Token X-API-Key ausente, invalido o revocado'
+             if topillo_result.status == 401
+             else ('IP de origen no autorizada en Topillo (validar alta de la IP de ' ~ topillo_delegate_to ~ ')')) }}
+      when: (topillo_result.status | default(-1) | int) not in [200, 201]
+
+    - name: Guardar identificador del registro en Topillo
+      set_fact:
+        rh_topillo_id: "{{ topillo_result.json.id | default('') | string }}"
+
+    - name: Mostrar confirmacion de registro en Topillo (visible con -v)
+      debug:
+        msg: "Topillo OK para {{ nombreservidor }} (HTTP {{ topillo_result.status }}, id={{ rh_topillo_id | default('N/D') }})"
+        verbosity: 1
+
+  rescue:
+    - name: Registrar falla de API Topillo
+      set_fact:
+        rh_estado: "{{ 'ENTREGADO_ADVERTENCIA' if (topillo_fallar_en_error | default(true) | bool) else rh_estado }}"
+        rh_detalle: >-
+          {{ ((rh_detalle | default('') | trim) ~ ' ') if (rh_detalle | default('') | trim | length > 0) else '' }}El password de {{ superuser }} SI fue cambiado, pero no se pudo registrar el prestamo en API Topillo:
+          {{ (
+               (ansible_failed_result.msg | default('Error no especificado'))
+               | string
+               | replace(claveplana, '********')
+               | replace((topillo_api_key if (topillo_api_key | default('') | length > 0) else '__NO_TOPILLO_KEY__'), '********')
+             ) | trim | truncate(300) }}
+      no_log: true

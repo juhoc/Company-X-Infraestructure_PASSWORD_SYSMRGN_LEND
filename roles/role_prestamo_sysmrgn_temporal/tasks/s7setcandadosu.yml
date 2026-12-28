@@ -1,0 +1,41 @@
+---
+# Candado del prestamo de sysmrgn en servidorautomation. NO contiene el password.
+- block:
+    - name: Asegurar existencia del directorio de candados
+      file:
+        path: "{{ directoriocandado }}"
+        state: directory
+        mode: '0750'
+
+    - name: Guardar archivo json de candado para cada host procesado
+      copy:
+        dest: "{{ directoriocandado }}/{{ nombreservidor }}.json"
+        mode: '0640'
+        content: >-
+          {{
+            {
+              'host': nombreservidor,
+              'IP': direccionip,
+              'entorno': entorno,
+              'plataforma': rh_plataforma,
+              'usuario_objetivo': superuser,
+              'usuario_solicitante': tower_user_name | default('automationcenter'),
+              'correo_solicitante': tower_user_email | default(''),
+              'idhelix': idhelix,
+              'job_aap': tower_job_id | default('N/D') | string,
+              'modo_expiracion': rh_modo_expiracion | default('estado_ticket' if entorno == 'PR' else 'tiempo'),
+              'fecha_prestamo': fechaprestamo,
+              'fecha_expiracion_humana': ('Al cierre/cancelacion de ' ~ idhelix) if (rh_modo_expiracion | default('tiempo') == 'estado_ticket') else fechaexphumana,
+              'fecha_expiracion_epoch': fechaexpepoch | int
+            } | to_nice_json
+          }}
+  become: "{{ become_servidorautomation }}"
+  delegate_to: "{{ servidorautomation }}"
+  rescue:
+    - name: Registrar falla al crear el candado
+      set_fact:
+        rh_estado: "ENTREGADO_ADVERTENCIA"
+        rh_detalle: >-
+          {{ rh_detalle }} El password de {{ superuser }} SI fue cambiado, pero no se pudo crear el candado
+          (la barredora no renovara este host automaticamente):
+          {{ (ansible_failed_result.msg | default('')) | string | truncate(300) }}

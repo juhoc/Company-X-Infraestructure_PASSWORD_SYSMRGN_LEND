@@ -1,0 +1,39 @@
+---
+# Plantilla: Template_Company-X-Infraestructure_PASSWORD_SYSMRGN_FREE_EXEC
+# Ejecucion de la liberacion anticipada de sysmrgn. La lanza UNICAMENTE la
+# plantilla FREE por API (cuenta de servicio del token). Los operadores NO
+# deben tener permisos sobre esta plantilla.
+#
+# Recibe:
+#   limit                 = equipos a liberar (nombres exactos del inventario)
+#   rh_lib_usuario        = usuario que solicito la liberacion (validado en FREE)
+#   rh_lib_usuario_correo = correo del usuario (Correo 1)
+#   rh_lib_idhelix        = incidente Helix (INC + 12 digitos)
+#   rh_lib_no_inventario  = candados cuyo equipo no existe en el inventario (reporte)
+#   rh_lib_job_origen     = id del job FREE
+#
+# Configuracion: "Prompt on launch" para Limit y Variables, inventario completo.
+# Cada equipo se REVALIDA (entorno + candado + usuario + incidente) antes de
+# cambiar el password, por lo que no se puede liberar un candado ajeno aunque
+# se envien otros datos.
+- name: Liberacion anticipada del password de sysmrgn (ejecucion)
+  hosts: "{{ 'all' if (ansible_limit | default('') | trim | length > 0) else 'localhost' }}"
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Validar parametros recibidos de FREE
+      assert:
+        that:
+          - ansible_limit | default('') | trim | length > 0
+          - rh_lib_usuario | default('') | string | trim | length > 0
+          - rh_lib_usuario | default('') | string | trim != 'automationcenter'
+          - rh_lib_idhelix | default('') | string | trim | upper is match('^INC[0-9]{12}$')
+        fail_msg: "FREE_EXEC solo debe lanzarse desde la plantilla FREE (requiere limit, rh_lib_usuario y rh_lib_idhelix INC valido)."
+        quiet: true
+      run_once: true
+      delegate_to: localhost
+
+    - include_role:
+        name: role_prestamo_sysmrgn_temporal
+        tasks_from: l1liberarsu.yml

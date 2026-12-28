@@ -1,0 +1,99 @@
+---
+- name: PlayBook - Prestamo de sysmrgn temporal
+  block:
+    # -----------------------------------------------------------------------
+    # Validaciones generales (una sola vez)
+    # -----------------------------------------------------------------------
+    - name: Condicion de tareas generar password sysmrgn
+      assert:
+        that:
+          - actions | default('') == 'Prestamo de password sysmrgn'
+        fail_msg: "Accion no valida: '{{ actions | default('') }}'. Opcion permitida: 'Prestamo de password sysmrgn'"
+        success_msg: "Ha seleccionado la tarea: {{ actions }}"
+      run_once: true
+      delegate_to: localhost
+
+    - name: Validar que se indicaron servidores destino (limit o servidores)
+      assert:
+        that:
+          - (servidores | default('') | trim | length > 0) or (ansible_limit | default('') | trim | length > 0)
+        fail_msg: "Debe indicar los servidores destino en 'Limit' o en la variable 'servidores'. No se permite ejecutar sobre todo el inventario."
+        success_msg: "Servidores destino indicados."
+      run_once: true
+      delegate_to: localhost
+
+    - name: Validar incidente Helix
+      include_tasks: s0chkidhelix.yml
+
+    - name: Generar password sysmrgn aleatorio unificado
+      include_tasks: s3genpwdrdmsu.yml
+
+    - name: Calcular fechas de expiracion del prestamo
+      include_tasks: s4calpwdexpsu.yml
+
+    # -----------------------------------------------------------------------
+    # Procesamiento por host
+    # -----------------------------------------------------------------------
+    - name: Inicializar estado del host
+      set_fact:
+        rh_estado: "PENDIENTE"
+        rh_detalle: ""
+        rh_plataforma: ""
+        rh_clave_aplicada: false
+        inforcandado: {}
+
+    - name: Procesar prestamo de sysmrgn en el host
+      block:
+        - name: Validar entorno y candado del host
+          include_tasks: s1chkcandadosu.yml
+
+        - name: Validar conexion SSH y plataforma
+          include_tasks: s4chkconexionsu.yml
+          when: rh_estado == 'APLICAR'
+
+        - name: Asignar password a sysmrgn
+          include_tasks: "s5setpwd{{ rh_plataforma }}su.yml"
+          when: rh_estado == 'APLICAR'
+
+        - name: Configurar sysmrgn sin caducidad
+          include_tasks: "s6setpwdexp{{ rh_plataforma }}su.yml"
+          when: rh_estado == 'APLICAR'
+
+        - name: Marcar password entregado
+          set_fact:
+            rh_estado: "ENTREGADO"
+          when: rh_estado == 'APLICAR'
+
+      rescue:
+        - name: Registrar falla del host
+          set_fact:
+            rh_estado: "{{ 'ENTREGADO_ADVERTENCIA' if (rh_clave_aplicada | bool) else 'FALLA' }}"
+            rh_detalle: >-
+              {{ ('El password de ' ~ superuser ~ ' SI fue cambiado, pero fallo un paso posterior. ' if (rh_clave_aplicada | bool) else '') }}[{{ ansible_failed_task.name | default('tarea') }}]
+              {{ (ansible_failed_result.msg | default('Error no especificado')) | string | truncate(400) }}
+
+    - name: Crear candado del prestamo
+      include_tasks: s7setcandadosu.yml
+      when: rh_clave_aplicada | bool
+
+    - name: Registrar prestamo en bitacora
+      include_tasks: s8genpwdlogsu.yml
+      when: rh_clave_aplicada | bool
+
+    - name: Registrar prestamo en API Topillo
+      include_tasks: s8regtopillosu.yml
+      when:
+        - rh_clave_aplicada | bool
+        - topillo_habilitado | default(false) | bool
+
+    # -----------------------------------------------------------------------
+    # Reporte (una sola vez)
+    # -----------------------------------------------------------------------
+    - name: Consolidar resultados de la ejecucion
+      include_tasks: s9resumensu.yml
+
+    - name: Envio de correos de entrega y resumen
+      include_tasks: sAgenreppwdsu.yml
+
+    - name: Validar errores de la ejecucion
+      include_tasks: sBchkerroressu.yml

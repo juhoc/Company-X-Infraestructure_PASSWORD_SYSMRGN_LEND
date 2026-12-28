@@ -1,0 +1,39 @@
+---
+# Solaris / SunOS: 'usermod -p' no existe en Solaris, por lo que el hash se
+# escribe directamente en /etc/shadow con perl (incluido en Solaris 10/11):
+#   - Respaldo previo: /etc/shadow.ansible.bak (cp -p)
+#   - Edicion en el mismo archivo (conserva inode, permisos y propietario)
+#   - Actualiza el campo 'lastchg' con la fecha actual
+#   - Falla si el usuario no existe exactamente una vez
+- name: Validar soporte de hash SHA-512 en Solaris (crypt.conf)
+  raw: "grep '^6' /etc/security/crypt.conf"
+  register: rh_cryptconf
+  ignore_unreachable: true
+  failed_when: false
+  changed_when: false
+
+- name: Detener si Solaris no soporta SHA-512 o se perdio la conexion
+  fail:
+    msg: >-
+      {{ 'Se perdio la conexion SSH: ' ~ (rh_cryptconf.msg | default(''))
+         if (rh_cryptconf.unreachable | default(false))
+         else 'Solaris sin soporte de hash SHA-512 ($6$) en /etc/security/crypt.conf. No se modifico ' ~ rh_shadow_file ~ '.' }}
+  when: (rh_cryptconf.unreachable | default(false)) or (rh_cryptconf.rc | default(1) | int) != 0
+
+- name: Actualizar contraseña de sysmrgn en Solaris
+  raw: >-
+    {{ sudo_cmd }} /usr/bin/cp -p {{ rh_shadow_file }} {{ rh_shadow_file }}.ansible.bak &&
+    {{ sudo_cmd }} /usr/bin/perl -e '$h=shift; $u=shift; $f=shift; $d=int(time/86400);
+    open(F, "+<$f") or die "No se pudo abrir $f: $!\n"; @l=<F>; $n=0;
+    for (@l) { $n++ if s{^\Q$u\E:[^:]*:[^:]*:}{${u}:${h}:${d}:} }
+    die "Usuario $u no encontrado en $f\n" unless $n == 1;
+    seek(F,0,0); print F @l; truncate(F, tell(F)); close(F) or die "Error al cerrar $f: $!\n";'
+    '{{ clavecifrada }}' {{ superuser }} {{ rh_shadow_file }}
+  register: rh_setpwd
+  ignore_unreachable: true
+  failed_when: false
+  changed_when: (rh_setpwd.rc | default(1) | int) == 0
+  no_log: true
+
+- name: Validar cambio de password
+  include_tasks: s5valsetpwdsu.yml

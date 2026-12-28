@@ -1,0 +1,81 @@
+---
+- name: Tasks by blocks - ID Helix INC format and status validation
+  block:
+    - name: Normalizar ID de incidente Helix
+      set_fact:
+        idhelix: "{{ ticket | default(idinc | default(idcrqinc | default(''))) | string | trim | upper }}"
+
+    - name: Validando formato de Incidente Helix (INC + 12 digitos)
+      assert:
+        that:
+          - idhelix is match('^INC[0-9]{12}$')
+        fail_msg: "El ID Helix '{{ idhelix }}' no tiene el formato correcto para prestamo de {{ superuser }} (solo INC + 12 digitos, ej. INC000000012345)."
+        success_msg: "El ID de incidente Helix '{{ idhelix }}' tiene el formato correcto."
+
+    # Regla de validacion contra BMC Helix para usuario de emergencia sysmrgn:
+    #   - Solo se aceptan incidentes INC + 12 digitos.
+    #   - Ejecuta el script delegado (ej. ./getinfoid.sh INC000000012345).
+    #   - Exige incidente abierto (helix_inc_estados_permitidos) y tipo de
+    #     gestion activa (Active Management / Management Active / Gestion Activa).
+    #   - FREE omite esta validacion (rh_validar_helix_estado: false).
+    - name: Consultar y validar incidente INC en BMC Helix
+      when:
+        - helix_validar_api | default(false) | bool
+        - rh_validar_helix_estado | default(true) | bool
+      block:
+        - name: Ejecutar script de consulta BMC Helix (salida JSON)
+          command: "{{ helix_script_path }} {{ idhelix }}"
+          register: rh_helix_cmd
+          changed_when: false
+          failed_when: false
+          become: false
+          delegate_to: "{{ helix_delegate_to }}"
+          when: helix_ticket_info is not defined
+
+        - name: Verificar que la respuesta de BMC Helix es JSON valido
+          assert:
+            that:
+              - (helix_ticket_info is defined) or ((rh_helix_cmd.stdout | default('') | trim | length) > 0)
+            fail_msg: >-
+              No se obtuvo respuesta JSON desde {{ helix_script_path }} en {{ helix_delegate_to }}
+              (rc={{ rh_helix_cmd.rc | default('N/D') }}):
+              {{ (rh_helix_cmd.stderr | default(rh_helix_cmd.msg | default(''))) | string | trim | truncate(300) }}
+            quiet: true
+
+        - name: Parsear respuesta JSON de BMC Helix
+          set_fact:
+            rh_helix_data: >-
+              {{ (helix_ticket_info if (helix_ticket_info is mapping) else (helix_ticket_info | from_json))
+                 if helix_ticket_info is defined
+                 else (rh_helix_cmd.stdout | from_json) }}
+
+        - name: Validar que el incidente existe en BMC Helix
+          assert:
+            that:
+              - rh_helix_data.found | default(false) | bool
+            fail_msg: >-
+              Incidente {{ idhelix }} no encontrado o error en BMC Helix:
+              {{ rh_helix_data.error | default('Sin detalle') }}
+            success_msg: "Incidente {{ idhelix }} encontrado en BMC Helix (Estado: {{ rh_helix_data.status | default('N/D') }})."
+
+        - name: Validar incidente INC (estado abierto y Gestion Activa / Active Management)
+          vars:
+            rh_estados_ok: "{{ helix_inc_estados_permitidos | map('string') | map('trim') | map('lower') | list }}"
+            rh_gestion_ok: "{{ helix_inc_tipos_gestion_permitidos | map('string') | map('trim') | map('lower') | list }}"
+            rh_status_actual: "{{ rh_helix_data.status | default('') | string | trim | lower }}"
+            rh_gestion_actual: "{{ rh_helix_data.management_type | default('') | string | trim | lower }}"
+          assert:
+            that:
+              - rh_status_actual in rh_estados_ok
+              - rh_gestion_actual in rh_gestion_ok
+              - (not (helix_inc_requerir_major_incident | default(false) | bool)) or ((rh_helix_data.major_incident | default('') | string | trim | lower) == 'yes')
+            fail_msg: >-
+              El incidente {{ idhelix }} no cumple los requisitos para prestamo de {{ superuser }}:
+              Estado='{{ rh_helix_data.status | default('N/D') }}' (permitidos: {{ helix_inc_estados_permitidos | join(', ') }}),
+              Tipo de gestion='{{ rh_helix_data.management_type | default('N/D') }}' (permitidos: {{ helix_inc_tipos_gestion_permitidos | join(', ') }}),
+              Incidente grave='{{ rh_helix_data.major_incident | default('N/D') }}'.
+            success_msg: >-
+              Incidente {{ idhelix }} valido para prestamo de {{ superuser }}
+              (Estado={{ rh_helix_data.status }}, Tipo de gestion={{ rh_helix_data.management_type }}).
+  run_once: true
+  delegate_to: localhost

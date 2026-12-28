@@ -1,0 +1,37 @@
+---
+# Fechas calculadas en el nodo de control (no depende de facts del destino).
+#   - Timestamp base (fechaprestamo_iso en UTC ISO-8601 y epoch_actual): unico
+#     para toda la ejecucion (run_once).
+#   - Modo de expiracion y fechas por host:
+#       EP -> modo 'tiempo' (72 horas por defecto).
+#       PR -> modo 'estado_ticket' (100% por cierre/cancelacion del incidente en
+#             BMC Helix; fechaexpepoch se mantiene como valor referencial para
+#             compatibilidad con la API de Topillo).
+- block:
+    - name: Obtener fecha actual en UTC (ISO-8601)
+      set_fact:
+        fechaprestamo_iso: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+
+    - name: Calcular epoch actual
+      set_fact:
+        epoch_actual: "{{ ((fechaprestamo_iso | to_datetime('%Y-%m-%dT%H:%M:%SZ')) - ('1970-01-01T00:00:00Z' | to_datetime('%Y-%m-%dT%H:%M:%SZ'))).total_seconds() | int }}"
+
+    - name: Formatear fecha de aplicacion y fecha de bitacora
+      set_fact:
+        fechaprestamo: "{{ '%d-%m-%Y %H:%M:%S' | strftime(epoch_actual | int) }}"
+        fechalog: "{{ '%Y-%m-%d' | strftime(epoch_actual | int) }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Calcular expiracion del prestamo segun entorno del host
+  vars:
+    rh_hrs: "{{ ((tiempoexpiracion_por_entorno | default({})).get(entorno, tiempoexpiracionhrs)) | int }}"
+    rh_exp_epoch: "{{ (epoch_actual | int) + ((rh_hrs | int) * 3600) }}"
+    rh_exp_fecha: "{{ '%d-%m-%Y %H:%M:%S' | strftime(rh_exp_epoch | int) }}"
+  set_fact:
+    rh_modo_expiracion: "{{ 'estado_ticket' if entorno == 'PR' else 'tiempo' }}"
+    rh_tiempoexpiracionhrs: "{{ rh_hrs | int }}"
+    fechaexpepoch: "{{ rh_exp_epoch | int }}"
+    fechaexphumana: "{{ rh_exp_fecha }}"
+    rh_expira_texto: "{{ ('Al cierre/cancelacion de ' ~ idhelix) if entorno == 'PR' else ('Hasta ' ~ rh_exp_fecha) }}"
+  delegate_to: localhost

@@ -1,0 +1,15 @@
+---
+# Termina el job en 'failed' (despues de enviar los correos) cuando hay
+# hosts con error, para que la falla sea visible en AWX/AAP.
+- name: Validar errores de la ejecucion
+  assert:
+    that:
+      - rh_con_error | length == 0
+    fail_msg: >-
+      Ejecucion con errores en {{ rh_con_error | length }} host(s):
+      {{ rh_con_error | map(attribute='host') | zip(rh_con_error | map(attribute='estado')) | map('join', '=') | join(', ') }}.
+      El detalle se envio por correo.
+    success_msg: "Ejecucion sin errores de conexion ni de aplicacion."
+  delegate_to: localhost
+  run_once: true
+  when: fallar_si_hay_errores | bool

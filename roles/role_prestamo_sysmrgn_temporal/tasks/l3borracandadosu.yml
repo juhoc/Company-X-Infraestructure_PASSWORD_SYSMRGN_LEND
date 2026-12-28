@@ -1,0 +1,19 @@
+---
+# Elimina SOLO el candado de este host, despues de que su password de sysmrgn
+# fue renovado. Los equipos que fallaron conservan su candado (la barredora los
+# renovara al vencimiento del prestamo).
+- block:
+    - name: Eliminar archivo de candado del equipo liberado
+      file:
+        path: "{{ directoriocandado }}/{{ nombreservidor }}.json"
+        state: absent
+  become: "{{ become_servidorautomation }}"
+  delegate_to: "{{ servidorautomation }}"
+  rescue:
+    - name: Registrar falla al eliminar el candado
+      set_fact:
+        rh_estado: "LIBERADO_ADVERTENCIA"
+        rh_detalle: >-
+          {{ rh_detalle }} El password de {{ superuser }} SI fue renovado, pero no se pudo eliminar el candado
+          (la barredora volvera a renovar este equipo):
+          {{ (ansible_failed_result.msg | default('')) | string | truncate(300) }}

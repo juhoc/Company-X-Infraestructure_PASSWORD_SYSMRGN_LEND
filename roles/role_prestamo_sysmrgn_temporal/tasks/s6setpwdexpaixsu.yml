@@ -1,0 +1,16 @@
+---
+# AIX: sysmrgn sin caducidad de password ni de cuenta (politica de Seguridad).
+#   maxage=0       : el password no caduca (en AIX maxage se mide en semanas)
+#   maxexpired=-1  : sin limite tras caducar
+#   expires=0      : la cuenta nunca expira
+#   pwdadm -c      : limpia la bandera ADMCHG (no exige cambio al iniciar sesion)
+- name: Configurar sysmrgn sin caducidad en AIX
+  raw: >-
+    {{ sudo_cmd }} /usr/bin/chuser maxage=0 maxexpired=-1 expires=0 {{ superuser }} &&
+    {{ sudo_cmd }} /usr/bin/pwdadm -c {{ superuser }}
+  register: rh_setexp
+  ignore_unreachable: true
+  failed_when: false
+
+- name: Validar configuracion sin caducidad
+  include_tasks: s6valsetexpsu.yml

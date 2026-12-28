@@ -1,0 +1,103 @@
+---
+# FREE: lanza FREE_EXEC via API de AWX/AAP con limit = equipos a liberar y
+# espera su resultado.
+#   - FREE_EXEC envia los 3 correos (aviso + Parte A/B) con el detalle por equipo.
+#   - Si la API falla (FREE_EXEC no se ejecuto), FREE envia el Correo 1 de
+#     alerta al usuario + Seguridad: los prestamos siguen activos.
+#   - Si FREE_EXEC se ejecuto pero termino con errores, FREE termina en
+#     'failed' remitiendo al correo enviado por FREE_EXEC.
+- block:
+    - name: Validar token de la API
+      assert:
+        that:
+          - towertoken | default('') | length > 0
+        fail_msg: "No se encontro el token de la API (variable de entorno TOWER_OAUTH_TOKEN o variable 'towertoken')."
+        quiet: true
+
+    - name: Ejecutar plantilla FREE_EXEC (liberacion de sysmrgn)
+      uri:
+        url: "{{ towerapi }}/job_templates/{{ idplantilla_free_exec }}/launch/"
+        validate_certs: "{{ tower_validate_certs }}"
+        method: POST
+        status_code: [200, 201]
+        headers:
+          Authorization: "Bearer {{ towertoken }}"
+          Content-Type: "application/json"
+        body_format: json
+        body:
+          inventory: "{{ tower_inventario_free_exec }}"
+          credentials: "{{ tower_credenciales_free_exec }}"
+          limit: "{{ rh_lib_inventario | join(',') }}"
+          extra_vars:
+            rh_lib_usuario: "{{ rh_usuario }}"
+            rh_lib_usuario_correo: "{{ rh_usuario_correo }}"
+            rh_lib_idhelix: "{{ idhelix }}"
+            rh_lib_no_inventario: "{{ rh_lib_no_inventario }}"
+            rh_lib_job_origen: "{{ tower_job_id | default('N/D') | string }}"
+      register: rh_lib_lanzar
+
+    - name: Mostrar job de liberacion lanzado
+      debug:
+        msg: "Job FREE_EXEC lanzado: {{ lanzar_id }} ({{ towerapi }}/jobs/{{ lanzar_id }}/)"
+      vars:
+        lanzar_id: "{{ rh_lib_lanzar.json.job | default(rh_lib_lanzar.json.id) }}"
+
+    - name: Esperar la ejecucion de FREE_EXEC
+      uri:
+        url: "{{ towerapi }}/jobs/{{ rh_lib_lanzar.json.job | default(rh_lib_lanzar.json.id) }}/"
+        validate_certs: "{{ tower_validate_certs }}"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ towertoken }}"
+        status_code: [200]
+      register: rh_lib_job
+      until: rh_lib_job.json.status | default('') in ['successful', 'failed', 'error', 'canceled']
+      delay: "{{ delay | int }}"
+      retries: "{{ retries | int }}"
+
+    - name: Validar resultado de FREE_EXEC
+      assert:
+        that:
+          - rh_lib_job.json.status == 'successful'
+        fail_msg: >-
+          El job de liberacion {{ rh_lib_job.json.id | default('N/D') }} termino con estado
+          '{{ rh_lib_job.json.status | default('N/D') }}'. El detalle por equipo se envio por correo.
+        success_msg: "Liberacion ejecutada correctamente en el job {{ rh_lib_job.json.id }}. El detalle se envio por correo."
+
+  rescue:
+    - name: Determinar si FREE_EXEC llego a ejecutarse
+      set_fact:
+        rh_lib_exec_ejecutado: "{{ (rh_lib_job.json.status | default('')) in ['failed', 'error', 'canceled'] if rh_lib_job is defined else false }}"
+        rh_lib_error: "{{ (ansible_failed_result.msg | default('Error no especificado')) | string | truncate(500) }}"
+
+    - name: Preparar alerta (FREE_EXEC no se ejecuto)
+      set_fact:
+        rh_resultados: >-
+          {%- set res = [] -%}
+          {%- for h in rh_lib_inventario -%}
+            {%- set _ = res.append({'host': h.split('.')[0], 'ip': hostvars[h]['ipaddress'] | default('N/D'),
+               'entorno': hostvars[h]['entorno'] | default('N/D'), 'estado': 'FALLA',
+               'detalle': 'No fue posible ejecutar la liberacion (' ~ rh_lib_error ~ '). El prestamo sigue activo.'}) -%}
+          {%- endfor -%}
+          {%- for c in rh_lib_no_inventario -%}
+            {%- set _ = res.append({'host': c.host, 'ip': c.IP | default('N/D'), 'entorno': c.entorno | default('N/D'),
+               'estado': 'NO_INVENTARIO', 'detalle': c.motivo}) -%}
+          {%- endfor -%}
+          {{ res }}
+        rh_entregados: []
+        rh_no_inventario: []
+      when: not (rh_lib_exec_ejecutado | bool)
+
+    - name: Enviar alerta al usuario y a Seguridad (sin password)
+      include_tasks: l6correoslibsu.yml
+      when: not (rh_lib_exec_ejecutado | bool)
+
+    - name: Detener FREE con error
+      fail:
+        msg: >-
+          {{ ('El job de liberacion ' ~ (rh_lib_job.json.id | default('N/D')) ~ ' termino con errores; el detalle por equipo se envio por correo.')
+             if (rh_lib_exec_ejecutado | bool) else
+             ('No fue posible ejecutar la liberacion: ' ~ rh_lib_error ~ '. Se notifico por correo; los prestamos siguen activos.') }}
+  delegate_to: localhost
+  become: false
+  run_once: true

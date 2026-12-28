@@ -1,0 +1,65 @@
+---
+# Correos de la ejecucion:
+#   - Hay hosts con password entregado -> Correo Parte A (izquierda) + Correo Parte B (derecha)
+#     (ambos incluyen el resumen completo de la ejecucion).
+#   - No hay hosts entregados          -> Correo de resumen (sin password),
+#     con el detalle de vigentes, produccion, inaccesibles, fallas y
+#     servidores que no existen en el inventario.
+# Para: quien ejecuto la plantilla ('to' o tower_user_email). CC: email_cc.
+- name: Definir destinatarios
+  set_fact:
+    rh_correo_para: >-
+      {%- set t = to | default('') -%}
+      {%- set t = (t.split(',') if t is string else t) | map('trim') | reject('equalto', '') | list -%}
+      {%- if t | length == 0 and (tower_user_email | default('') | trim | length > 0) -%}
+      {%- set t = [tower_user_email | trim] -%}
+      {%- endif -%}
+      {{ t if t | length > 0 else email_cc }}
+    rh_correo_copia: >-
+      {%- set t = to | default('') -%}
+      {%- set t = (t.split(',') if t is string else t) | map('trim') | reject('equalto', '') | list -%}
+      {{ (email_cc | difference(t)) if (t | length > 0 or (tower_user_email | default('') | trim | length > 0)) else [] }}
+  delegate_to: localhost
+  run_once: true
+
+- name: Correos de entrega de password (Parte A izquierda y Parte B derecha)
+  when: rh_entregados | length > 0
+  block:
+    - name: Dividir contraseña en parte izquierda (Parte A) y parte derecha (Parte B)
+      set_fact:
+        clave_parte_a: "{{ claveplana[:((claveplana | length) // 2)] }}"
+        clave_parte_b: "{{ claveplana[((claveplana | length) // 2):] }}"
+      no_log: true
+      delegate_to: localhost
+      run_once: true
+
+    - name: Enviar correo Parte A (izquierda)
+      include_tasks: sCenviacorreosu.yml
+      vars:
+        correo_asunto: "[Entrega Automatica de sysmrgn] Parte A de Credencial sysmrgn - {{ idhelix }}"
+        correo_plantilla: "entrega_de_sysmrgn_lado_a.html.j2"
+        correo_para: "{{ rh_correo_para }}"
+        correo_copia: "{{ rh_correo_copia }}"
+
+    - name: Esperar antes de enviar Correo B
+      pause:
+        seconds: "{{ pausa_correo_seg | int }}"
+      run_once: true
+      when: correo_simulado_dir | default('') | length == 0
+
+    - name: Enviar correo Parte B (derecha)
+      include_tasks: sCenviacorreosu.yml
+      vars:
+        correo_asunto: "[Entrega Automatica de sysmrgn] Parte B de Credencial sysmrgn - {{ idhelix }}"
+        correo_plantilla: "entrega_de_sysmrgn_lado_b.html.j2"
+        correo_para: "{{ rh_correo_para }}"
+        correo_copia: "{{ rh_correo_copia }}"
+
+- name: Correo de resumen sin entrega de password
+  include_tasks: sCenviacorreosu.yml
+  vars:
+    correo_asunto: "[Entrega Automatica de sysmrgn] Resumen de solicitud sin entrega de password - {{ idhelix | default(ticket | default('')) }}"
+    correo_plantilla: "resumen_ejecucion.html.j2"
+    correo_para: "{{ rh_correo_para }}"
+    correo_copia: "{{ rh_correo_copia }}"
+  when: rh_entregados | length == 0

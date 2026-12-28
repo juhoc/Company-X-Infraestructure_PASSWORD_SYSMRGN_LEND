@@ -1,0 +1,49 @@
+---
+# Obtiene los patrones de servidores solicitados (variable 'servidores' o
+# 'limit') y detecta los que NO coinciden con ningun host del inventario.
+#
+# Un patron se considera EXISTENTE si cumple cualquiera de estas condiciones
+# (en este orden, deteniendose en la primera que se cumpla):
+#   1. Coincide con algun host del play (ansible_play_hosts_all) o de
+#      groups['all'], evaluado directamente (regex '~...' o glob '*', '?').
+#   2. Es el nombre de un grupo del inventario.
+#   3. El lookup 'inventory_hostnames' devuelve resultados (respaldo).
+# Nota: el lookup 'inventory_hostnames' devuelve [] en silencio ante
+# cualquier error interno, por lo que no se usa como unica fuente
+# (en AAP produccion generaba falsos NO_INVENTARIO).
+- name: Obtener patrones de servidores solicitados
+  set_fact:
+    rh_patrones: >-
+      {%- set p = (servidores | default('') | trim) if (servidores | default('') | trim | length > 0) else (ansible_limit | default('') | trim) -%}
+      {{ (p.split(',') if ',' in p else (p | regex_findall('[^\s:]+')))
+         | map('trim') | reject('equalto', '') | reject('match', '^[!&]') | unique | list }}
+    rh_hosts_conocidos: "{{ ((ansible_play_hosts_all | default([])) + (groups['all'] | default([]))) | unique | list }}"
+    rh_no_inventario: []
+  delegate_to: localhost
+  run_once: true
+
+- name: Detectar servidores solicitados que no existen en el inventario
+  set_fact:
+    rh_no_inventario: "{{ rh_no_inventario + [item] }}"
+  vars:
+    rh_regex_patron: >-
+      {{ item[1:] if item.startswith('~')
+         else ('^' ~ (item | regex_escape | replace('\*', '.*') | replace('\?', '.')) ~ '$') }}
+  loop: "{{ rh_patrones }}"
+  when:
+    - rh_hosts_conocidos | select('match', rh_regex_patron) | list | length == 0
+    - item not in (groups | default({}))
+    - query('inventory_hostnames', item) | length == 0
+  delegate_to: localhost
+  run_once: true
+
+- name: Diagnostico de la deteccion de inventario (visible con verbosidad -v)
+  debug:
+    msg:
+      - "Hosts en groups['all']: {{ groups['all'] | default([]) | length }}"
+      - "Hosts del play: {{ ansible_play_hosts_all | default([]) | length }}"
+      - "Patrones solicitados: {{ rh_patrones }}"
+      - "No encontrados: {{ rh_no_inventario }}"
+    verbosity: 1
+  delegate_to: localhost
+  run_once: true

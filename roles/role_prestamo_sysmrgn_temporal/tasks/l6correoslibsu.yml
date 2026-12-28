@@ -1,0 +1,60 @@
+---
+# Correos de la liberacion de sysmrgn:
+#   Correo 1 (siempre): usuario que libera + CC Seguridad. Equipos, usuario,
+#                       incidente y estado. SIN password.
+#   Correo 2 y 3 (si hay equipos liberados): SOLO Seguridad, Parte A (izquierda)
+#                       y Parte B (derecha) del password renovado. El usuario NO los recibe.
+# Destinatarios fijos: se ignora cualquier variable 'to'.
+- name: Definir destinatarios de la liberacion
+  set_fact:
+    rh_lib_para_aviso: "{{ [rh_usuario_correo] if rh_usuario_correo | length > 0 else email_seguridad }}"
+    rh_lib_cc_aviso: "{{ (email_seguridad | difference([rh_usuario_correo])) if rh_usuario_correo | length > 0 else [] }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Correo 1 - Aviso de liberacion (usuario + CC Seguridad, sin password)
+  include_tasks: sCenviacorreosu.yml
+  vars:
+    correo_asunto: "[Liberación de sysmrgn] {{ rh_usuario }} liberó el préstamo de sysmrgn - {{ idhelix }}"
+    correo_plantilla: "liberacion_aviso.html.j2"
+    correo_para: "{{ rh_lib_para_aviso }}"
+    correo_copia: "{{ rh_lib_cc_aviso }}"
+
+- name: Correos de password renovado (solo Seguridad)
+  when: rh_entregados | length > 0
+  block:
+    - name: Dividir contraseña en parte izquierda (Parte A) y parte derecha (Parte B)
+      set_fact:
+        clave_parte_a: "{{ claveplana[:((claveplana | length) // 2)] }}"
+        clave_parte_b: "{{ claveplana[((claveplana | length) // 2):] }}"
+      no_log: true
+      delegate_to: localhost
+      run_once: true
+
+    - name: Esperar antes de enviar Correo 2
+      pause:
+        seconds: "{{ pausa_correo_seg | int }}"
+      run_once: true
+      when: correo_simulado_dir | default('') | length == 0
+
+    - name: Correo 2 - Parte A (solo Seguridad)
+      include_tasks: sCenviacorreosu.yml
+      vars:
+        correo_asunto: "[Liberación de sysmrgn] Parte A de Credencial sysmrgn - {{ idhelix }}"
+        correo_plantilla: "liberacion_lado_a.html.j2"
+        correo_para: "{{ email_seguridad }}"
+        correo_copia: []
+
+    - name: Esperar antes de enviar Correo 3
+      pause:
+        seconds: "{{ pausa_correo_seg | int }}"
+      run_once: true
+      when: correo_simulado_dir | default('') | length == 0
+
+    - name: Correo 3 - Parte B (solo Seguridad)
+      include_tasks: sCenviacorreosu.yml
+      vars:
+        correo_asunto: "[Liberación de sysmrgn] Parte B de Credencial sysmrgn - {{ idhelix }}"
+        correo_plantilla: "liberacion_lado_b.html.j2"
+        correo_para: "{{ email_seguridad }}"
+        correo_copia: []

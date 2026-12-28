@@ -1,0 +1,17 @@
+---
+# Bitacora de liberacion de sysmrgn (archivo aparte). NO contiene el password.
+- block:
+    - name: Registrar liberacion en log de liberaciones (servidor seguro)
+      lineinfile:
+        path: "{{ directoriologs }}/liberacionsysmrgn-{{ fechalog }}.log"
+        line: >-
+          Fecha: {{ fechaactualhumana }},Job_FREE: {{ rh_lib_job_origen | default('N/D') }},Job_FREE_EXEC: {{ tower_job_id | default('N/D') }},Usuario_objetivo: {{ superuser }},Usuario_libera: {{ rh_usuario }},ID_Helix: {{ idhelix }},Host: {{ nombreservidor }},IP: {{ direccionip }},Estado: {{ rh_estado }},Fecha_prestamo: {{ inforcandado.fecha_prestamo | default('N/D') }},Expiraba: {{ inforcandado.fecha_expiracion_humana | default('N/D') }},Detalle: {{ rh_detalle | default('') | replace(',', ';') | trim }}
+        create: yes
+        mode: '0600'
+      throttle: 1
+  become: "{{ become_servidorautomation }}"
+  delegate_to: "{{ servidorseguro }}"
+  rescue:
+    - name: Registrar falla en bitacora
+      set_fact:
+        rh_detalle: "{{ rh_detalle }} No se pudo escribir la bitacora de liberacion: {{ (ansible_failed_result.msg | default('')) | string | truncate(200) }}"

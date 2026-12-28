@@ -1,0 +1,110 @@
+---
+# FREE: identifica al usuario, valida el incidente INC, busca en servidorautomation
+# los candados de sysmrgn que pertenecen a ese usuario + incidente y lanza FREE_EXEC
+# por API con limit = equipos encontrados en el inventario.
+# Todas las tareas se ejecutan una sola vez (run_once), sin importar el limit.
+- name: Busqueda de prestamos sysmrgn del usuario
+  run_once: true
+  block:
+    - name: Validar incidente Helix
+      include_tasks: s0chkidhelix.yml
+      vars:
+        rh_validar_helix_estado: false
+
+    - name: Identificar al usuario que ejecuta la plantilla
+      set_fact:
+        rh_usuario: "{{ tower_user_name | default(awx_user_name | default('')) | string | trim }}"
+        rh_usuario_correo: "{{ tower_user_email | default(awx_user_email | default('')) | string | trim }}"
+
+    - name: Validar identidad del usuario (inyectada por AWX/AAP)
+      assert:
+        that:
+          - rh_usuario | length > 0
+          - rh_usuario != 'automationcenter'
+          - (awx_user_name is not defined) or (tower_user_name is not defined) or (awx_user_name == tower_user_name)
+        fail_msg: "No fue posible identificar de forma confiable al usuario que ejecuta la plantilla. No se libero ningun prestamo."
+        quiet: true
+      delegate_to: localhost
+
+    - name: Buscar todos los archivos de candado .json
+      find:
+        paths: "{{ directoriocandado }}"
+        patterns: "*.json"
+      register: rh_lib_find
+      become: "{{ become_servidorautomation }}"
+      delegate_to: "{{ servidorautomation }}"
+
+    - name: Leer contenido de los candados existentes
+      slurp:
+        src: "{{ item.path }}"
+      loop: "{{ rh_lib_find.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      register: rh_lib_slurp
+      no_log: true
+      become: "{{ become_servidorautomation }}"
+      delegate_to: "{{ servidorautomation }}"
+
+    - name: Seleccionar candados del usuario e incidente (se descarta cualquier password heredado)
+      set_fact:
+        rh_lib_candados: >-
+          {{ rh_lib_slurp.results | default([])
+             | selectattr('content', 'defined')
+             | map(attribute='content') | map('b64decode') | map('from_json')
+             | map('dict2items') | map('rejectattr', 'key', 'equalto', 'claveplana') | map('list') | map('items2dict')
+             | selectattr('host', 'defined')
+             | selectattr('usuario_solicitante', 'defined')
+             | selectattr('idhelix', 'defined')
+             | selectattr('usuario_solicitante', 'equalto', rh_usuario)
+             | selectattr('idhelix', 'equalto', idhelix)
+             | list }}
+        rh_lib_inventario: []
+        rh_lib_no_inventario: []
+      no_log: true
+
+    # Resuelve el nombre corto del candado contra el inventario (nombre corto o
+    # FQDN). Si hay varios hosts con el mismo nombre corto, se desempata por IP.
+    - name: Resolver equipos del candado contra el inventario
+      set_fact:
+        rh_lib_inventario: "{{ rh_lib_inventario + ([rh_lib_match[0]] if rh_lib_match | length == 1 else []) }}"
+        rh_lib_no_inventario: "{{ rh_lib_no_inventario + ([item | combine({'motivo': rh_lib_motivo})] if rh_lib_match | length != 1 else []) }}"
+      vars:
+        rh_lib_todos: "{{ groups['all'] | default([]) | select('match', '^' ~ (item.host | regex_escape) ~ '(\\..*)?$') | list }}"
+        rh_lib_match: >-
+          {{ rh_lib_todos if rh_lib_todos | length <= 1
+             else (rh_lib_todos | select('in', groups['all'] | map('extract', hostvars) | selectattr('ipaddress', 'defined')
+                                              | selectattr('ipaddress', 'equalto', item.IP | default('')) | map(attribute='inventory_hostname') | list) | list) }}
+        rh_lib_motivo: >-
+          {{ 'El equipo ya no existe en el inventario (posible baja por obsolescencia). El candado se conserva.'
+             if rh_lib_todos | length == 0 else
+             'Nombre ambiguo en el inventario (' ~ (rh_lib_todos | join(', ')) ~ '). El candado se conserva.' }}
+      loop: "{{ rh_lib_candados }}"
+      loop_control:
+        label: "{{ item.host }}"
+
+    - name: Mostrar prestamos encontrados
+      debug:
+        msg:
+          - "Usuario: {{ rh_usuario }} | Incidente: {{ idhelix }}"
+          - "Candados encontrados: {{ rh_lib_candados | length }}"
+          - "Equipos a liberar: {{ rh_lib_inventario }}"
+          - "No encontrados en inventario: {{ rh_lib_no_inventario | map(attribute='host') | list }}"
+
+    # Sin equipos a liberar: no se lanza FREE_EXEC; se notifica desde aqui.
+    - name: Notificar cuando no hay equipos a liberar
+      when: rh_lib_inventario | length == 0
+      block:
+        - name: Preparar resumen sin equipos a liberar
+          set_fact:
+            rh_resultados: >-
+              [{% for c in rh_lib_no_inventario %}{{ {'host': c.host, 'ip': c.IP | default('N/D'), 'entorno': c.entorno | default('N/D'),
+                 'estado': 'NO_INVENTARIO', 'detalle': c.motivo} }}{{ '' if loop.last else ',' }}{% endfor %}]
+            rh_entregados: []
+            rh_no_inventario: []
+
+        - name: Enviar aviso de liberacion
+          include_tasks: l6correoslibsu.yml
+
+    - name: Lanzar FREE_EXEC con los equipos a liberar
+      include_tasks: l7lanzarexecsu.yml
+      when: rh_lib_inventario | length > 0

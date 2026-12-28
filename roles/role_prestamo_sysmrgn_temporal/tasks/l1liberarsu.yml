@@ -1,0 +1,75 @@
+---
+# FREE_EXEC: liberacion de sysmrgn en los equipos recibidos por limit desde FREE.
+- name: PlayBook - Liberacion anticipada de sysmrgn
+  block:
+    - name: Obtener datos enviados por FREE
+      set_fact:
+        idhelix: "{{ rh_lib_idhelix | string | trim | upper }}"
+        rh_usuario: "{{ rh_lib_usuario | string | trim }}"
+        rh_usuario_correo: "{{ rh_lib_usuario_correo | default('') | string | trim }}"
+        rh_lib_no_inventario: "{{ rh_lib_no_inventario | default([]) }}"
+
+    - name: Generar password sysmrgn aleatorio unificado
+      include_tasks: s3genpwdrdmsu.yml
+
+    - name: Obtener fecha actual
+      set_fact:
+        epoch_actual: "{{ now(fmt='%s') | int }}"
+        fechaactualhumana: "{{ now(fmt='%d-%m-%Y %H:%M:%S') }}"
+        fechalog: "{{ now(fmt='%Y-%m-%d') }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Inicializar estado del host
+      set_fact:
+        rh_estado: "PENDIENTE"
+        rh_detalle: ""
+        rh_plataforma: ""
+        rh_clave_aplicada: false
+        inforcandado: {}
+
+    - name: Procesar liberacion de sysmrgn en el host
+      block:
+        - name: Revalidar entorno, candado, usuario e incidente
+          include_tasks: l2chkcandadosu.yml
+
+        - name: Validar conexion SSH y plataforma
+          include_tasks: s4chkconexionsu.yml
+          when: rh_estado == 'APLICAR'
+
+        - name: Asignar password a sysmrgn
+          include_tasks: "s5setpwd{{ rh_plataforma }}su.yml"
+          when: rh_estado == 'APLICAR'
+
+        - name: Configurar sysmrgn sin caducidad
+          include_tasks: "s6setpwdexp{{ rh_plataforma }}su.yml"
+          when: rh_estado == 'APLICAR'
+
+        - name: Marcar prestamo liberado
+          set_fact:
+            rh_estado: "LIBERADO"
+          when: rh_estado == 'APLICAR'
+
+      rescue:
+        - name: Registrar falla del host
+          set_fact:
+            rh_estado: "{{ 'LIBERADO_ADVERTENCIA' if (rh_clave_aplicada | bool) else 'FALLA' }}"
+            rh_detalle: >-
+              {{ ('El password de ' ~ superuser ~ ' SI fue cambiado, pero fallo un paso posterior. ' if (rh_clave_aplicada | bool) else '') }}[{{ ansible_failed_task.name | default('tarea') }}]
+              {{ (ansible_failed_result.msg | default('Error no especificado')) | string | truncate(400) }}
+
+    - name: Eliminar candado de los equipos liberados
+      include_tasks: l3borracandadosu.yml
+      when: rh_clave_aplicada | bool
+
+    - name: Registrar liberacion en bitacora
+      include_tasks: l4genliblogsu.yml
+
+    - name: Consolidar resultados de la liberacion
+      include_tasks: l5resumensu.yml
+
+    - name: Envio de correos de liberacion
+      include_tasks: l6correoslibsu.yml
+
+    - name: Validar errores de la ejecucion
+      include_tasks: sBchkerroressu.yml

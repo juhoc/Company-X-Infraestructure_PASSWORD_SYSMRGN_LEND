@@ -1,0 +1,120 @@
+<html>
+<head>
+<meta charset="UTF-8">
+</head>
+
+<body style="margin:0; padding:0; background-color:#f3f6fb; font-family:Segoe UI, Arial, sans-serif; color:#1f2937;">
+
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f6fb; padding:24px 0;">
+<tr>
+<td align="center">
+
+<table width="900" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #d9e2ef;">
+
+  <!-- HEADER -->
+  <tr>
+    <td style="background-color:#043263; padding:26px 32px; color:#ffffff;">
+      <div style="font-size:24px; font-weight:700;">
+        Solicitud de Credencial de Emergencia ({{ superuser }})
+      </div>
+      <div style="font-size:14px; margin-top:6px; color:#dbeafe;">
+        Ansible Automation Platform / AWX
+      </div>
+    </td>
+  </tr>
+
+  <!-- MENSAJE PRINCIPAL -->
+  <tr>
+    <td style="padding:24px 32px 18px 32px;">
+      <div style="font-size:14px; line-height:1.6;">
+        La solicitud fue procesada, <b>sin embargo no se generó ni entregó una nueva credencial {{ superuser }}</b>.
+        En la siguiente tabla se indica el motivo por cada equipo solicitado
+        (préstamo vigente, entorno no permitido, equipo sin conexión, equipo inexistente en inventario o falla).
+      </div>
+    </td>
+  </tr>
+
+  <!-- DATOS -->
+  <tr>
+    <td style="padding:0 32px 24px 32px;">
+      <table width="100%" cellpadding="10" cellspacing="0" border="0" style="border-collapse:collapse;">
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold; width:30%;">Cuenta solicitada</td>
+          <td style="border-bottom:1px solid #e5e7eb;"><b>{{ superuser }}</b></td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold; width:30%;">Solicitante</td>
+          <td style="border-bottom:1px solid #e5e7eb;">{{ tower_user_email | default(tower_user_name | default('N/D')) }}</td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold;">Incidente Helix</td>
+          <td style="border-bottom:1px solid #e5e7eb;">{{ idhelix | default(ticket | default('N/D')) }}</td>
+        </tr>
+        <tr>
+          <td style="background:#f8fafc; font-weight:bold;">Job AWX / AAP</td>
+          <td style="border-bottom:1px solid #e5e7eb;">{{ tower_job_id | default('N/D') }}</td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+{% include '_resumen_tabla.html.j2' %}
+
+{%- set vigentes = rh_resultados | default([]) | selectattr('estado', 'equalto', 'VIGENTE') | list %}
+{%- if vigentes | length > 0 %}
+  <!-- PRESTAMOS VIGENTES -->
+  <tr>
+    <td style="padding:0 32px 24px 32px;">
+      <div style="font-size:16px; font-weight:700; color:#043263; margin-bottom:10px;">
+        Préstamos vigentes ({{ superuser }})
+      </div>
+      <table width="100%" cellpadding="8" cellspacing="0" border="0"
+             style="border-collapse:collapse; border:1px solid #e5e7eb; font-size:13px;">
+        <tr style="background:#f1f5f9; font-weight:bold;">
+          <td>Equipo</td><td>Usuario que recibió {{ superuser }}</td><td>Incidente asociado</td><td>Fecha de entrega</td><td>Vigente hasta</td>
+        </tr>
+{%- for r in vigentes %}
+        <tr>
+          <td style="border-top:1px solid #e5e7eb;"><b>{{ r.host }}</b> - {{ r.ip }}</td>
+          <td style="border-top:1px solid #e5e7eb;">{{ r.candado.usuario_solicitante | default('N/D') }}</td>
+          <td style="border-top:1px solid #e5e7eb;">{{ r.candado.idhelix | default('N/D') }}</td>
+          <td style="border-top:1px solid #e5e7eb;">{{ r.candado.fecha_prestamo | default('N/D') }}</td>
+          <td style="border-top:1px solid #e5e7eb;">{{ r.candado.fecha_expiracion_humana | default('N/D') }}</td>
+        </tr>
+{%- endfor %}
+      </table>
+    </td>
+  </tr>
+{%- endif %}
+
+  <!-- AVISO -->
+  <tr>
+    <td style="padding:0 32px 24px 32px;">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0"
+      style="background:#fff7ed; border:1px solid #fdba74; border-radius:10px;">
+        <tr>
+          <td style="padding:16px; color:#9a3412; font-size:14px;">
+            <b>Importante:</b> Para equipos <b>sin conexión</b> o <b>inexistentes en inventario</b>, valide el acceso SSH,
+            reglas de firewall o el estatus del equipo con el área correspondiente antes de volver a solicitar el préstamo.
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+  <!-- FOOTER -->
+  <tr>
+    <td style="background-color:#f8fafc; padding:18px 32px; color:#64748b; font-size:12px; border-top:1px solid #e5e7eb;">
+      Correo generado automáticamente desde Ansible Automation Platform / AWX.<br>
+      La información fue obtenida del registro de credenciales temporales de emergencia vigente.
+    </td>
+  </tr>
+
+</table>
+
+</td>
+</tr>
+</table>
+
+</body>
+</html>

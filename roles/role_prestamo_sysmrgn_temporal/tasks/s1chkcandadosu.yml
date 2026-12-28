@@ -1,0 +1,53 @@
+---
+# Determina si el host es candidato a prestamo de sysmrgn:
+#   EXCLUIDO            -> servidor protegido en servidores_excluidos, no se toca
+#   PRODUCCION          -> entorno PR cuando PR no esta en entornos_permitidos
+#   ENTORNO_NO_VALIDO   -> entorno vacio o distinto a los permitidos
+#   TICKET_NO_PERMITIDO -> prefijo de ticket no permitido en el entorno (solo INC)
+#   VIGENTE             -> ya tiene un prestamo activo (candado vigente)
+#   APLICAR             -> sin candado o candado vencido
+- name: Validar exclusion, entorno y tipo de ticket del servidor
+  set_fact:
+    rh_estado: >-
+      {%- set excluidos = servidores_excluidos | default([]) | map('string') | map('trim') | map('lower') | list -%}
+      {%- set es_excluido = ((nombreservidor | lower) in excluidos) or ((inventory_hostname | lower) in excluidos) -%}
+      {%- set prefijo = idhelix[:3] -%}
+      {%- set permitidos = (tickets_permitidos_por_entorno | default({})).get(entorno, ['INC']) -%}
+      {%- if es_excluido -%}EXCLUIDO
+      {%- elif entorno == 'PR' and entorno not in entornos_permitidos -%}PRODUCCION
+      {%- elif entorno not in entornos_permitidos -%}ENTORNO_NO_VALIDO
+      {%- elif prefijo not in permitidos -%}TICKET_NO_PERMITIDO
+      {%- else -%}APLICAR{%- endif -%}
+    rh_detalle: >-
+      {%- set excluidos = servidores_excluidos | default([]) | map('string') | map('trim') | map('lower') | list -%}
+      {%- set es_excluido = ((nombreservidor | lower) in excluidos) or ((inventory_hostname | lower) in excluidos) -%}
+      {%- set prefijo = idhelix[:3] -%}
+      {%- set permitidos = (tickets_permitidos_por_entorno | default({})).get(entorno, ['INC']) -%}
+      {%- if es_excluido -%}El servidor esta protegido en la lista de exclusion (servidores_excluidos). No se modifico el password de {{ superuser }}.
+      {%- elif entorno == 'PR' and entorno not in entornos_permitidos -%}No es posible cambiar el password de {{ superuser }}, el servidor es entorno Produccion.
+      {%- elif entorno not in entornos_permitidos -%}Entorno '{{ entorno }}' no permitido para prestamo de {{ superuser }} (permitidos: {{ entornos_permitidos | join(', ') }}).
+      {%- elif prefijo not in permitidos -%}Los tickets {{ prefijo }} ({{ idhelix }}) no estan permitidos para prestamo de {{ superuser }} en entorno {{ entorno }} (permitidos: {{ permitidos | join(', ') }}).
+      {%- else -%}{%- endif -%}
+
+- name: Evaluar candado del host
+  when: rh_estado == 'APLICAR'
+  block:
+    - name: Comprobar si existe archivo de candado
+      stat:
+        path: "{{ directoriocandado }}/{{ nombreservidor }}.json"
+      register: existearchcandado
+      become: "{{ become_servidorautomation }}"
+      delegate_to: "{{ servidorautomation }}"
+
+    - name: Leer informacion del candado si existe para evaluar vigencia
+      include_tasks: s2readcandadosu.yml
+      when: existearchcandado.stat.exists
+
+    - name: Condicion para validar el prestamo de sysmrgn
+      set_fact:
+        rh_estado: "VIGENTE"
+        rh_detalle: >-
+          Ya esta prestado ({{ superuser }}) a {{ inforcandado.usuario_solicitante | default('N/D') }}
+          ({{ inforcandado.idhelix | default('N/D') }}) hasta {{ inforcandado.fecha_expiracion_humana | default('N/D') }}.
+          No se genero un nuevo password.
+      when: vigenciacandado | default(false) | bool
