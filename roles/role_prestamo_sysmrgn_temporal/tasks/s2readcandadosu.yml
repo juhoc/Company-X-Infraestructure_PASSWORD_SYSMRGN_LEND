@@ -1,4 +1,5 @@
 ---
+# Candados sysmrgn: vigencia UNICAMENTE por tiempo (2 horas -> epoch).
 - block:
     - name: Leer informacion del candado si existe
       slurp:
@@ -11,54 +12,11 @@
           {{ contarchjson.content | b64decode | from_json
              | dict2items | rejectattr('key', 'equalto', 'claveplana') | list | items2dict }}
 
-    - name: Determinar modo de expiracion del candado existente
+    - name: Determinar vigencia del candado por tiempo (2 horas)
       set_fact:
-        rh_candado_modo: >-
-          {{ leercandado.modo_expiracion
-             | default('estado_ticket' if (leercandado.entorno | default(entorno) == 'PR') else 'tiempo') }}
+        rh_candado_modo: "tiempo"
         inforcandado: "{{ leercandado | default({}) }}"
-
-    # Candados EP (modo 'tiempo'): vigencia por epoch (72 horas).
-    - name: Determinar vigencia del candado por tiempo (EP)
-      set_fact:
         vigenciacandado: "{{ (epoch_actual | int) < (leercandado.fecha_expiracion_epoch | default(0) | int) }}"
-      when: rh_candado_modo == 'tiempo'
   no_log: true
   become: "{{ become_servidorautomation }}"
   delegate_to: "{{ servidorautomation }}"
-
-# Candados PR (modo 'estado_ticket'): vigentes mientras el incidente Helix siga
-# abierto. Si la consulta a Helix falla o esta desactivada, se conserva como
-# vigente (fail-safe) para no sobrescribir un prestamo activo en Produccion.
-- name: Determinar vigencia del candado por estado de incidente Helix (PR)
-  when: rh_candado_modo == 'estado_ticket'
-  block:
-    - name: Marcar candado PR como vigente por defecto (fail-safe)
-      set_fact:
-        vigenciacandado: true
-
-    - name: Consultar estado del incidente del candado PR en BMC Helix
-      when:
-        - helix_validar_api | default(false) | bool
-        - (leercandado.idhelix | default('') | trim | length) > 0
-      block:
-        - name: Ejecutar script de consulta BMC Helix para candado PR
-          command: "{{ helix_script_path }} {{ leercandado.idhelix }}"
-          register: rh_candado_helix_cmd
-          changed_when: false
-          failed_when: false
-          become: false
-          delegate_to: "{{ helix_delegate_to }}"
-
-        - name: Evaluar si el incidente del candado PR ya fue cerrado o cancelado
-          set_fact:
-            vigenciacandado: >-
-              {%- set hdata = rh_candado_helix_cmd.stdout | from_json -%}
-              {%- set hcierre = helix_inc_estados_cierre | map('string') | map('trim') | map('lower') | list -%}
-              {%- set hstatus = hdata.status | default('') | string | trim | lower -%}
-              {{ not ((hdata.found | default(false) | bool) and (hstatus in hcierre)) }}
-          when: (rh_candado_helix_cmd.stdout | default('') | trim).startswith('{')
-      rescue:
-        - name: Mantener candado PR vigente ante error consultando Helix
-          set_fact:
-            vigenciacandado: true

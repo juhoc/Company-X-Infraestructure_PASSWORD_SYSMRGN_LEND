@@ -1,7 +1,9 @@
 # Company-X-Infraestructure_PASSWORD_SYSMRGN_LEND
-## Préstamo temporal de la contraseña de emergencia `sysmrgn`
+## Préstamo temporal de la contraseña de emergencia `sysmrgn` (2 horas)
 
 Automatización Ansible para **prestar temporalmente** la contraseña del usuario de emergencia **`sysmrgn`** (con privilegios equivalentes a `root`) en servidores **Linux (RHEL / SUSE)**, **IBM AIX** y **Oracle Solaris (SunOS)**, con validación de incidente en **BMC Helix**, candado por host, bitácora y entrega de la contraseña dividida en dos correos (Parte A izquierda y Parte B derecha).
+
+La **renovación** automática al vencer las **2 horas** la realiza el proyecto [`Company-X-Infraestructure_PASSWORD_SYSMRGN_SWEEP`](../Company-X-Infraestructure_PASSWORD_SYSMRGN_SWEEP/README.md).
 
 ---
 
@@ -29,7 +31,7 @@ Automatización Ansible para **prestar temporalmente** la contraseña del usuari
 | Caducidad de `sysmrgn` | **Nunca caduca** (ni el password ni la cuenta) en las 3 plataformas. El fin del préstamo lo controla el candado + la barredora (SWEEP) o la liberación anticipada (`FREE`). |
 | Password | 14 caracteres, **uno solo por ejecución**, con al menos 1 mayúscula, 1 minúscula, 1 dígito y 1 símbolo. |
 | Entrega segura | Se divide en **Parte A (mitad izquierda)** y **Parte B (mitad derecha)** en dos correos separados con pausa configurable. No se guarda en el candado JSON ni en la bitácora, y no aparece en la salida del job. |
-| Entornos | Configurables en `entornos_permitidos` (`['EP', 'PR']` por defecto). En `EP` vence por tiempo (72 h); en `PR` vence al cierre/cancelación del incidente Helix. Los nodos en `servidores_excluidos` quedan siempre protegidos (`EXCLUIDO`). |
+| Entornos | Configurables en `entornos_permitidos` (`['EP', 'PR']` por defecto). El préstamo vence **únicamente por tiempo (2 horas)** en todos los entornos. Los nodos en `servidores_excluidos` quedan siempre protegidos (`EXCLUIDO`). |
 | Alcance | Es obligatorio indicar servidores (`Limit` o `servidores`); no se permite ejecutar sobre todo el inventario. |
 
 ---
@@ -155,7 +157,7 @@ roles/role_prestamo_sysmrgn_temporal/
 │   ├── s0chkidhelix.yml                 # Validación de incidente INC + getinfoid.sh (Gestión Activa)
 │   ├── s0prevalidasu.yml                # Play 0: ningún servidor en inventario → correo
 │   ├── s1chkcandadosu.yml               # Exclusión, entorno, tipo de ticket y candado
-│   ├── s2readcandadosu.yml              # Lectura del candado (vigencia EP por tiempo / PR por Helix)
+│   ├── s2readcandadosu.yml              # Lectura del candado (vigencia por tiempo: 2 horas)
 │   ├── s3genpwdrdmsu.yml                # Password único + hash SHA-512 + validación de complejidad
 │   ├── s4calpwdexpsu.yml                # Fechas (nodo de control)
 │   ├── s4chkconexionsu.yml              # raw uname: INACCESIBLE / FALLA / NO_SOPORTADO
@@ -207,7 +209,7 @@ roles/role_prestamo_sysmrgn_temporal/
 | `helix_script_path` / `helix_delegate_to` | `/var/opt/ansible/getinfoid.sh` / `asitsmaop1` | Script JSON y nodo delegado con salida al proxy de Helix. |
 | `helix_inc_estados_permitidos` | `['Assigned', 'In Progress']` | Estados abiertos válidos para aprobar el préstamo. |
 | `helix_inc_tipos_gestion_permitidos` | `['Active Management', 'Management Active', 'Gestion Activa', 'Gestión Activa', 'Gestion Activo', 'Gestión Activo']` | Valores aceptados de `management_type` (insensible a mayúsculas). |
-| `helix_inc_estados_cierre` | `['Resolved', 'Closed', 'Cancelled']` | Estados que indican cierre/cancelación en `PR`. |
+| `tiempoexpiracionhrs` / `tiempoexpiracion_por_entorno` | `2` / `{EP: 2, PR: 2}` | Vigencia del préstamo: **2 horas** por tiempo en todos los entornos. |
 | `longitud_clave` / `simbolos_clave` | `14` / `!@#%^&*()` | Política del password. |
 | `smtp_host` / `smtp_port` | `localhost` / `25` | Servidor SMTP (bloque laboratorio activo; bloque corporativo comentado en `defaults/main.yml`). |
 | `email_cc` / `email_seguridad` | `bfadmonunix`, `mssunixweb` | Buzones de copia y Seguridad. |
@@ -225,14 +227,14 @@ roles/role_prestamo_sysmrgn_temporal/
   "usuario_objetivo": "sysmrgn",
   "usuario_solicitante": "usuario", "correo_solicitante": "usuario@company-x.ldn",
   "idhelix": "INC000000012345", "job_aap": "1234", "modo_expiracion": "tiempo",
-  "fecha_prestamo": "28-12-2026 11:30:00",
-  "fecha_expiracion_humana": "31-12-2026 11:30:00",
-  "fecha_expiracion_epoch": 1798738200
+  "fecha_prestamo": "29-12-2026 11:30:00",
+  "fecha_expiracion_humana": "29-12-2026 13:30:00",
+  "fecha_expiracion_epoch": 1798572600
 }
 ```
 **Bitácora de préstamo** `servidorseguro:/var/opt/ansible/prestamosysmrgn-YYYY-MM-DD.log` (`0600`, **sin password**):
 ```text
-ID_Helix: INC000000012345,Usuario_objetivo: sysmrgn,Usuario_solicitante: usuario,Job_AAP: 1234,Fecha_Aplicacion: 28-12-2026 11:30:00,Host: lcdasb4gmx01,IP: 10.x.x.x,Entorno: EP,Modo_Expiracion: tiempo,Estado: ENTREGADO,Expira_prestamo_sysmrgn: Hasta 31-12-2026 11:30:00
+ID_Helix: INC000000012345,Usuario_objetivo: sysmrgn,Usuario_solicitante: usuario,Job_AAP: 1234,Fecha_Aplicacion: 29-12-2026 11:30:00,Host: lcdasb4gmx01,IP: 10.x.x.x,Entorno: EP,Modo_Expiracion: tiempo,Estado: ENTREGADO,Expira_prestamo_sysmrgn: Hasta 29-12-2026 13:30:00
 ```
 
 ---

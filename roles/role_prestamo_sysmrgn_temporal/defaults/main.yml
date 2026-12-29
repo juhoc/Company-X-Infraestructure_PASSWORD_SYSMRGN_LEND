@@ -48,17 +48,15 @@ directoriocandado: "{{ directoriologs }}/candado_sysmrgn"
 
 # ---------------------------------------------------------------------------
 # Prestamo del usuario de emergencia sysmrgn
-#   - EP: expiracion por tiempo (72 horas).
-#   - PR: expiracion 100% por estado del incidente en BMC Helix (cerrado /
-#         cancelado), renovado por SWEEP cada hora.
-#   tiempoexpiracion_por_entorno.PR se conserva solo como epoch referencial
-#   para la API de Topillo (que exige fecha_expiracion_epoch obligatorio).
+#   - Expiracion UNICAMENTE por tiempo: 2 horas (en EP y PR).
+#   - Al cumplirse las 2 horas, la barredora (PASSWORD_SYSMRGN_SWEEP) renueva
+#     automaticamente la contraseña y elimina el candado.
 # ---------------------------------------------------------------------------
 superuser: "sysmrgn"
-tiempoexpiracionhrs: 72
+tiempoexpiracionhrs: 2
 tiempoexpiracion_por_entorno:
-  EP: 72
-  PR: 72
+  EP: 2
+  PR: 2
 
 # ---------------------------------------------------------------------------
 # Validacion de incidentes en BMC Helix (solo prestamo LEND)

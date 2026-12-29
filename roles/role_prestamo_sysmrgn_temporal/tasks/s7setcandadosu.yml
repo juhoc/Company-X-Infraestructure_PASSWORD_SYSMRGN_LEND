@@ -23,9 +23,9 @@
               'correo_solicitante': tower_user_email | default(''),
               'idhelix': idhelix,
               'job_aap': tower_job_id | default('N/D') | string,
-              'modo_expiracion': rh_modo_expiracion | default('estado_ticket' if entorno == 'PR' else 'tiempo'),
+              'modo_expiracion': rh_modo_expiracion | default('tiempo'),
               'fecha_prestamo': fechaprestamo,
-              'fecha_expiracion_humana': ('Al cierre/cancelacion de ' ~ idhelix) if (rh_modo_expiracion | default('tiempo') == 'estado_ticket') else fechaexphumana,
+              'fecha_expiracion_humana': fechaexphumana,
               'fecha_expiracion_epoch': fechaexpepoch | int
             } | to_nice_json
           }}

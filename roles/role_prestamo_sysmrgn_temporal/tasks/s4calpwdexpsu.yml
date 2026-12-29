@@ -2,11 +2,7 @@
 # Fechas calculadas en el nodo de control (no depende de facts del destino).
 #   - Timestamp base (fechaprestamo_iso en UTC ISO-8601 y epoch_actual): unico
 #     para toda la ejecucion (run_once).
-#   - Modo de expiracion y fechas por host:
-#       EP -> modo 'tiempo' (72 horas por defecto).
-#       PR -> modo 'estado_ticket' (100% por cierre/cancelacion del incidente en
-#             BMC Helix; fechaexpepoch se mantiene como valor referencial para
-#             compatibilidad con la API de Topillo).
+#   - Expiracion de sysmrgn: UNICAMENTE por tiempo (2 horas por defecto en EP y PR).
 - block:
     - name: Obtener fecha actual en UTC (ISO-8601)
       set_fact:
@@ -23,15 +19,15 @@
   delegate_to: localhost
   run_once: true
 
-- name: Calcular expiracion del prestamo segun entorno del host
+- name: Calcular expiracion del prestamo sysmrgn por tiempo (2 horas)
   vars:
     rh_hrs: "{{ ((tiempoexpiracion_por_entorno | default({})).get(entorno, tiempoexpiracionhrs)) | int }}"
     rh_exp_epoch: "{{ (epoch_actual | int) + ((rh_hrs | int) * 3600) }}"
     rh_exp_fecha: "{{ '%d-%m-%Y %H:%M:%S' | strftime(rh_exp_epoch | int) }}"
   set_fact:
-    rh_modo_expiracion: "{{ 'estado_ticket' if entorno == 'PR' else 'tiempo' }}"
+    rh_modo_expiracion: "tiempo"
     rh_tiempoexpiracionhrs: "{{ rh_hrs | int }}"
     fechaexpepoch: "{{ rh_exp_epoch | int }}"
     fechaexphumana: "{{ rh_exp_fecha }}"
-    rh_expira_texto: "{{ ('Al cierre/cancelacion de ' ~ idhelix) if entorno == 'PR' else ('Hasta ' ~ rh_exp_fecha) }}"
+    rh_expira_texto: "Hasta {{ rh_exp_fecha }}"
   delegate_to: localhost
